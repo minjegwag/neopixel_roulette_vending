@@ -249,10 +249,12 @@ const Note MEL_FILL[] PROGMEM = {{1047, 80}, {1319, 80}, {1568, 80}, {2093, 200}
 const Note MEL_LOSE[] PROGMEM = {{392, 240}, {370, 240}, {349, 240}, {330, 600}};
 const Note MEL_DAMP[] PROGMEM = {{1760, 80}, {0, 80}, {1760, 80}, {0, 80}, {1760, 80}};
 
-// 투입 모터가 도는 동안 반복하는 캐롤 (Jingle Bells 후렴, 모터 소음 가리기).  끄려면 HAS_CAROL = false
+// 투입 모터가 도는 동안 반복하는 캐롤 (모터 소음 가리기).  끄려면 HAS_CAROL = false
+// CAROL_SONG 으로 곡을 고른다 : 0 = Jingle Bells (후렴), 1 = We Wish You a Merry Christmas (잔잔하게)
 const bool HAS_CAROL = true;
+const int CAROL_SONG = 1;
 #define Q 240 // 4분음표 ms
-const Note MEL_CAROL[] PROGMEM = {
+const Note MEL_JINGLE[] PROGMEM = {
     {659, Q},     {659, Q},     {659, Q * 2}, {659, Q},     {659, Q},     {659, Q * 2},
     {659, Q},     {784, Q},     {523, Q * 3 / 2}, {587, Q / 2}, {659, Q * 4},
     {698, Q},     {698, Q},     {698, Q * 3 / 2}, {698, Q / 2}, {698, Q}, {659, Q}, {659, Q},
@@ -265,15 +267,37 @@ const Note MEL_CAROL[] PROGMEM = {
     {523, Q * 4}, {0, Q * 4}};
 #undef Q
 
+// We Wish You a Merry Christmas (영국 전래 캐롤, 3/4박자, G장조).  잔잔하게 : 느린 템포 + 낮은 음역 +
+// 음을 75% 만 울리고 끊어서 음 사이에 여유, 프레이즈 끝마다 쉼표, 한 바퀴 돌면 길게 쉰다.
+#define Q 420 // 4분음표 ms (Jingle Bells 240 보다 훨씬 느림)
+#define E (Q / 2)
+const Note MEL_WISH[] PROGMEM = {
+    {294, Q},                                         // We
+    {392, Q}, {392, E}, {440, E}, {392, E}, {370, E}, // wish you a mer-ry
+    {330, Q}, {330, Q}, {330, Q},                     // Christ-mas, we
+    {440, Q}, {440, E}, {494, E}, {440, E}, {392, E}, // wish you a mer-ry
+    {370, Q}, {294, Q}, {294, Q},                     // Christ-mas, we
+    {494, Q}, {494, E}, {523, E}, {494, E}, {440, E}, // wish you a mer-ry
+    {392, Q}, {330, Q}, {294, E}, {294, E},           // Christ-mas and a
+    {330, Q}, {440, Q}, {370, Q},                     // hap-py new
+    {392, Q * 3},                                     // year
+    {0, Q * 6}};                                      // 두 마디 쉬고 다시
+#undef E
+#undef Q
+
+const Note* const MEL_CAROL = CAROL_SONG == 1 ? MEL_WISH : MEL_JINGLE;
+const int CAROL_LEN = CAROL_SONG == 1 ? sizeof(MEL_WISH) / sizeof(Note) : sizeof(MEL_JINGLE) / sizeof(Note);
+
 const Note* mel = nullptr;
 int mel_len = 0, mel_idx = 0;
 unsigned long mel_t = 0;
+byte mel_gate = 90; // 음 길이 중 실제로 울리는 비율 (%).  나머지는 무음 = 음 사이 여유
 
 void start_note() {
   mel_t = millis();
   unsigned int hz = pgm_read_word(&mel[mel_idx].hz); // 멜로디는 플래시(PROGMEM)에 있다 (RAM 절약)
   if (hz)
-    tone(BUZZER_PIN, hz, pgm_read_word(&mel[mel_idx].ms) * 9UL / 10);
+    tone(BUZZER_PIN, hz, pgm_read_word(&mel[mel_idx].ms) * (unsigned long)mel_gate / 100);
   else
     noTone(BUZZER_PIN);
 }
@@ -281,6 +305,7 @@ void play(const Note* m, int n) {
   mel = m;
   mel_len = n;
   mel_idx = 0;
+  mel_gate = (m == MEL_WISH) ? 75 : 90; // 잔잔한 캐롤만 더 끊어서
   start_note();
 }
 #define PLAY(m) play(m, sizeof(m) / sizeof(m[0]))
@@ -903,7 +928,7 @@ void loop() {
   motor_update(now, m_want);
   if (HAS_CAROL) { // 모터가 돌면 캐롤 (다른 효과음이 끝나면 처음부터 다시), 멈추면 끈다
     if (mot_pwm > 0 && !mel)
-      PLAY(MEL_CAROL);
+      play(MEL_CAROL, CAROL_LEN);
     else if (mot_pwm == 0 && mel == MEL_CAROL) {
       mel = nullptr;
       noTone(BUZZER_PIN);
