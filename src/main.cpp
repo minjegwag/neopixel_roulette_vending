@@ -94,6 +94,7 @@ const int MOTOR_IN2 = 7;  // TB6612 AIN2 (역회전).  빵판에서 AIN2 선을 
 const bool HAS_REVERSE = true; // AIN2 를 아직 GND 에 꽂아 뒀으면 역회전 자리에서 0.4초 멈추기만 한다 (고장 X)
 const unsigned long JAM_FWD_MS = 3000; // 정방향으로 이만큼 돌 때마다
 const unsigned long JAM_REV_MS = 400;  // 이만큼 역방향 (걸린 동전 빼기)
+const unsigned long DIR_GAP_MS = 100;  // 방향 바꿀 때 AIN1=AIN2=LOW 로 잠깐 멈춘다 (H브리지·기어 보호, 전류 튐 줄이기)
 const int RELAY_PIN = 12; // 릴레이 IN (점퍼 H : HIGH = ON).  강의는 A0 지만 A0 = 서보라 D12
 const int RELAY_ON = HIGH, RELAY_OFF = LOW; // 점퍼를 L 로 바꾸면 이 두 값만 뒤집는다
 // 센서 A1~A5
@@ -602,6 +603,7 @@ void relay_update(bool open_now) {
 // 투입 바퀴 : 목표 PWM 까지 부드럽게 올리고 내린다 (20ms 마다)
 bool mot_rev = false;
 unsigned long dir_t = 0;
+unsigned long gap_until = 0; // 이 시각까지 방향 전환 정지 구간
 void motor_update(unsigned long now, bool want) {
   if (!HAS_MOTOR || now - mot_t < 20)
     return;
@@ -615,22 +617,28 @@ void motor_update(unsigned long now, bool want) {
     mot_pwm = min(mot_pwm + 10, target);
   else if (mot_pwm > target)
     mot_pwm = max(mot_pwm - 20, target);
-  // 걸림 방지 : 정방향 JAM_FWD_MS 마다 JAM_REV_MS 동안 역방향
+  // 걸림 방지 : 정방향 JAM_FWD_MS 마다 JAM_REV_MS 동안 역방향.
+  // 방향을 바꿀 때마다(정->역, 역->정) DIR_GAP_MS 동안 두 입력을 LOW (Stop) 로 두고 바꾼다.
+  // 정지 구간은 각 구간 시간에 더해서, 실제로 도는 시간은 JAM_FWD_MS / JAM_REV_MS 그대로.
   if (mot_pwm == 0) {
     mot_rev = false;
     dir_t = now;
-  } else if (!mot_rev && now - dir_t >= JAM_FWD_MS) {
+    gap_until = now;
+  } else if (!mot_rev && now - dir_t >= JAM_FWD_MS + DIR_GAP_MS) {
     mot_rev = true;
     dir_t = now;
-  } else if (mot_rev && now - dir_t >= JAM_REV_MS) {
+    gap_until = now + DIR_GAP_MS;
+  } else if (mot_rev && now - dir_t >= JAM_REV_MS + DIR_GAP_MS) {
     mot_rev = false;
     dir_t = now;
+    gap_until = now + DIR_GAP_MS;
   }
-  if (mot_rev)
+  bool gap = (long)(gap_until - now) > 0;
+  if (mot_rev || gap)
     coin_mute_until = now + 300; // 방향 바뀔 때 전원 흔들림
-  digitalWrite(MOTOR_IN1, mot_pwm > 0 && !mot_rev ? HIGH : LOW);
+  digitalWrite(MOTOR_IN1, mot_pwm > 0 && !mot_rev && !gap ? HIGH : LOW);
   if (HAS_REVERSE)
-    digitalWrite(MOTOR_IN2, mot_pwm > 0 && mot_rev ? HIGH : LOW);
+    digitalWrite(MOTOR_IN2, mot_pwm > 0 && mot_rev && !gap ? HIGH : LOW);
   analogWrite(MOTOR_PWM, mot_pwm);
 }
 
