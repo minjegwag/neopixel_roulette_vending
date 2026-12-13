@@ -18,7 +18,7 @@
 | A2 | CDS (동전 감지) | 5차시 |
 | A3 | DHT22 온습도 | 8차시 |
 | A4 / A5 | 초음파 HC-SR04 Trig / Echo | 9차시 |
-| D0 / D1 | 시리얼 9600 (로그, 테스트 명령) | 4차시 |
+| D0 / D1 | UART 9600 8N1 ↔ PC 대시보드 (자체 프로토콜) | 4차시 |
 
 ## 동작
 
@@ -35,10 +35,22 @@
 - 타이머 분담: Timer0 = millis + 모터 PWM(D5), Timer1 = 서보 펄스(A0), Timer2 = 부저 tone(D3)
 - NeoPixel show()는 서보 펄스와 겹치지 않는 구간에서만 실행
 
+## PC 프로그램 (UART 양방향)
+
+`pc/dashboard.html` 을 Chrome 또는 Edge 로 열고 **연결** → UNO 의 COM 포트 선택. 설치할 것 없음 (Web Serial).
+
+- UNO → PC: 상태(STA) 1초마다 + 이벤트(동전, 출발, 결과, 배출, 손님, 결로, 영업, 치트)
+- PC → UNO: 동전 넣기, START/정지, 인출·멈춤, 난이도 고정, 영업 시작/종료, 상태 주기
+- 링 미니맵, 오늘 기록(게임·당첨률·동전 입출), 통신 로그 저장, 체크섬 오류 시연
+- 보드 없이 화면 시험: **시뮬레이터**
+- 포트를 열면 UNO 가 리셋돼 초기화(통 비우기)부터 시작한다. 바로 쓰려면 START 로 건너뛴다.
+
+프로토콜 명세: [docs/protocol.md](docs/protocol.md) (`$TYPE,필드*XOR\n`, 명령 9종, ACK/NAK, 오류 코드 6종)
+
 ## 빌드
 
 PlatformIO: `pio run -t upload`, 모니터 `pio device monitor -b 9600`.
-시리얼 명령(Enter): `coin` 동전 1개, `out` 인출, `s` SW1.
+시리얼 모니터용 테스트 명령(Enter): `coin` 동전 1개, `out` 인출, `s` SW1. 대시보드와 동시에 열 수 없다 (포트 하나).
 
 ## 회로도
 
