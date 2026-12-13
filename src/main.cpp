@@ -231,7 +231,7 @@ const Note MEL_FILL[] PROGMEM = {{1047, 80}, {1319, 80}, {1568, 80}, {2093, 200}
 const Note MEL_LOSE[] PROGMEM = {{392, 240}, {370, 240}, {349, 240}, {330, 600}};
 const Note MEL_DAMP[] PROGMEM = {{1760, 80}, {0, 80}, {1760, 80}, {0, 80}, {1760, 80}};
 
-const bool HAS_CAROL = true;  // 투입 바퀴가 도는 동안 캐롤 반복
+const bool HAS_CAROL = true;  // 손님 있는 동안 캐롤 반복
 const int CAROL_SONG = 1;  // 0 = Jingle Bells, 1 = We Wish You a Merry Christmas
 #define Q 240
 const Note MEL_JINGLE[] PROGMEM = {
@@ -1247,11 +1247,12 @@ void loop() {
     Serial.println(dist, 1);
   }
   motor_update(now, m_want);
-  // 바퀴가 돌면 캐롤, 멈추면 끔
+  // 캐롤 = 손님 있는 동안(GONE 뒤 6초까지) + 룰렛 쉼. 바퀴가 잠깐 서도(다이얼·역회전·동전) 끊기지 않음
   if (HAS_CAROL) {
-    if (mot_pwm > 0 && !mel)
+    bool c_want = m_person && m_state;
+    if (c_want && !mel)
       play(MEL_CAROL, CAROL_LEN);
-    else if (mot_pwm == 0 && mel == MEL_CAROL) {
+    else if (!c_want && mel == MEL_CAROL) {
       mel = NULL;
       noTone(BUZZER_PIN);
     }
