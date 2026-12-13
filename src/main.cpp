@@ -246,6 +246,8 @@ const Note MEL_JINGLE[] PROGMEM = {
     {523, Q * 4}, {0, Q * 4}};
 #undef Q
 
+// We Wish You a Merry Christmas (3/4박자, G장조, 4분음표 420ms = 잔잔하게)
+// 1절 "We wish you a merry Christmas ..." + 후렴 "Good tidings we bring ..." 을 이어서 반복
 #define Q 420
 #define E (Q / 2)
 const Note MEL_WISH[] PROGMEM = {
@@ -257,8 +259,17 @@ const Note MEL_WISH[] PROGMEM = {
     {494, Q}, {494, E}, {523, E}, {494, E}, {440, E},
     {392, Q}, {330, Q}, {294, E}, {294, E},
     {330, Q}, {440, Q}, {370, Q},
-    {392, Q * 3},
-    {0, Q * 6}};
+    {392, Q * 2},                                      // year (1절 끝)
+    {294, Q},                                          // Good  (후렴)
+    {392, Q}, {392, Q}, {392, Q},                      // ti-dings we
+    {370, Q * 2}, {370, Q},                            // bring to
+    {392, Q}, {370, Q}, {330, Q},                      // you and your
+    {294, Q * 2}, {440, Q},                            // kin, good
+    {494, Q}, {440, Q}, {392, Q},                      // ti-dings for
+    {587, Q}, {294, Q}, {294, E}, {294, E},            // Christ-mas and a
+    {330, Q}, {440, Q}, {370, Q},                      // hap-py new
+    {392, Q * 3},                                      // year
+    {0, Q * 6}};                                       // 두 마디 쉬고 처음부터
 #undef E
 #undef Q
 
