@@ -21,7 +21,6 @@
 #include <Arduino.h>
 #include <avr/interrupt.h>
 #include <Adafruit_NeoPixel.h>
-#include <EEPROM.h>
 #include <DHT.h>
 
 // ── 핀 ─────────────────────────────────────────
@@ -409,12 +408,11 @@ float read_distance() {  // 초음파 cm (9차시), 실패 -1. 최대 12ms 막�
   return t ? t / 58.0 : -1;
 }
 
-// ── 6. 재고 (EEPROM 0번지, 꺼도 유지) · 방향 LED ──
+// ── 6. 재고 · 방향 LED ──
 int stock = 0;
 
 void stock_set(int n) {
   stock = constrain(n, 0, 250);
-  EEPROM.update(0, stock);
 }
 
 void draw_dirs(byte mask) {  // 비트 0~3 = 위 오른쪽 아래 왼쪽, LOW = 켜짐
@@ -1143,9 +1141,6 @@ void setup() {
     pinMode(MOTOR_PWM, OUTPUT);
     analogWrite(MOTOR_PWM, 0);
   }
-  stock = EEPROM.read(0);
-  if (stock == 255)  // 빈 EEPROM
-    stock_set(0);
   delay(50);
   bool refill = INIT_ON_BOOT || digitalRead(SW1_PIN) == LOW;
   sw1_last = digitalRead(SW1_PIN);
