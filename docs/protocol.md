@@ -1,7 +1,7 @@
 # UART 프로토콜 명세 (v1.0)
 
 NeoPixel 룰렛 자판기(Arduino UNO) ↔ PC 대시보드(`pc/dashboard.html`, Web Serial) 양방향 통신 규약.
-펌웨어 구현: `src/main.cpp` 의 `0. UART 프로토콜 송신`, `8. UART 프로토콜 수신`.
+펌웨어 구현: `src/main.cpp` 의 `CsPrint`·`pkt_begin/pkt_add/pkt_end`(송신), `serial_poll`·`rx_line`·`run_cmd`(수신).
 
 ## 1. 통신 설정
 

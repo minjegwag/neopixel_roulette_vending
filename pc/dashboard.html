@@ -4,12 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>룰렛 자판기 대시보드</title>
-<!--
-  NeoPixel 룰렛 자판기 PC 프로그램 (Web Serial)
-  실행 : Chrome 또는 Edge 로 이 파일을 연다 -> [연결] -> 보드의 COM 포트 선택
-  프로토콜 : docs/protocol.md  (9600 8N1, $TYPE,필드*XOR\n)
-  보드 없이 화면 시험 : [시뮬레이터]
--->
 <style>
 :root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--mute:#6b7280;--line:#e3e6eb;--acc:#2563eb;--ok:#15803d;--bad:#b91c1c;--gold:#d99a00}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--mute:#9aa1ad;--line:#2a2f38;--acc:#60a5fa;--ok:#4ade80;--bad:#f87171;--gold:#fbbf24}}
@@ -111,18 +105,16 @@ input[type=number]{width:60px}
   </section>
 </main>
 <script>
-// ===== 1. 프로토콜 : $TYPE,f1,f2*CS\n   CS = '$' 와 '*' 사이 바이트 XOR, 16진 대문자 2자리 =====
 const $ = id => document.getElementById(id);
 const cs = s => { let x = 0; for (const ch of s) x ^= ch.charCodeAt(0) & 0xFF; return x.toString(16).toUpperCase().padStart(2, '0'); };
 const frame = body => '$' + body + '*' + ($('badCs').checked ? (cs(body) === '00' ? '01' : '00') : cs(body)) + '\n';
-function parse(line) {                       // 받은 한 줄 -> {type, f[]} 또는 {err}
+function parse(line) {
   const m = /^\$([^*]+)\*([0-9A-Fa-f]{2})$/.exec(line);
   if (!m) return { err: 'FMT' };
   if (cs(m[1]) !== m[2].toUpperCase()) return { err: 'CS' };
   const f = m[1].split(','); return { type: f[0], f: f.slice(1) };
 }
 
-// ===== 2. 화면 로그 =====
 let errN = 0, lastRx = 0, logText = [];
 const now = () => new Date().toLocaleTimeString();
 function log(cls, text) {
@@ -140,7 +132,6 @@ function ev(text, cls) {
 }
 function bumpErr(why) { errN++; $('pErr').textContent = '수신 오류 ' + errN; log('err', '수신 오류: ' + why); }
 
-// ===== 3. 명령 보내기 : ACK/NAK 를 1초 기다리고, 없으면 1번 재전송 =====
 let pending = null;
 async function send(body, retry = true) {
   if (!link) { log('err', '연결 안 됨'); return; }
@@ -155,7 +146,6 @@ async function send(body, retry = true) {
 }
 function settle(cmd) { if (pending && (pending.cmd === cmd || cmd === '?')) { clearTimeout(pending.t); pending = null; } }
 
-// ===== 4. 받은 줄 처리 =====
 const DIR = { U: '위 ↑', R: '오른쪽 →', D: '아래 ↓', L: '왼쪽 ←' };
 const DIR_PIX = { U: 0, R: 4, D: 8, L: 12 };
 const STATE_KO = { INIT: '초기화', IDLE: '대기', READY: '준비 (START 대기)', SPIN: '회전', SLOW: '감속', RESULT: '결과', OUT: '인출 중' };
@@ -167,9 +157,9 @@ let target = null, stopPos = null, shop = '1';
 function onLine(line) {
   line = line.replace(/\r$/, ''); if (!line) return;
   lastRx = Date.now();
-  if (line[0] !== '$') { log('dbg', line); return; }        // '$' 없는 줄 = 보드 디버그 로그
+  if (line[0] !== '$') { log('dbg', line); return; }
   const p = parse(line);
-  if (p.err) { bumpErr(p.err + ' : ' + line); return; }      // 깨진 줄은 버리고 오류 수만 센다
+  if (p.err) { bumpErr(p.err + ' : ' + line); return; }
   if (p.type === 'STA') { log('sta', '← ' + line); showSta(p.f); settle('GET'); return; }
   log('rx', '← ' + line);
   if (p.type === 'ACK') settle(p.f[0]);
@@ -218,7 +208,6 @@ function showStats() {
   $('sOut').textContent = stat.out; $('sNear').textContent = stat.near;
   $('sRate').textContent = stat.game ? Math.round(stat.win * 100 / stat.game) + '%' : '-';
 }
-// 링 16칸 : 위가 0번, 시계방향.  금색 = 도착(당첨) 칸, 흰 테두리 = 마지막에 멈춘 칸
 function drawRing() {
   let s = '';
   for (let i = 0; i < 16; i++) {
@@ -230,7 +219,7 @@ function drawRing() {
   $('ring').innerHTML = s;
 }
 drawRing();
-setInterval(() => {                                   // STA 가 3초 넘게 안 오면 '응답 없음'
+setInterval(() => {
   const age = lastRx ? (Date.now() - lastRx) / 1000 : null;
   $('vAge').textContent = age === null ? '-' : age.toFixed(1) + 's';
   const ok = link && age !== null && age < 3;
@@ -238,7 +227,6 @@ setInterval(() => {                                   // STA 가 3초 넘게 안
   $('pLink').className = 'pill ' + (ok ? 'on' : 'off');
 }, 300);
 
-// ===== 5. 연결 : Web Serial (Chrome / Edge) =====
 let link = null;
 async function connectSerial() {
   if (!('serial' in navigator)) { alert('Chrome 또는 Edge 로 열어 주세요 (Web Serial 필요).'); return; }
@@ -263,7 +251,6 @@ async function connectSerial() {
   link = null; $('bConn').textContent = '연결';
 }
 
-// ===== 6. 시뮬레이터 : 보드 없이 화면·오류 처리 시험 (펌웨어와 같은 응답) =====
 function simLink() {
   const s = { st: 'IDLE', cr: 0, sk: 12, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
   const out = body => setTimeout(() => onLine('$' + body + '*' + cs(body)), 20);
@@ -286,7 +273,7 @@ function simLink() {
     if (k === 'START') {
       if (s.st === 'SPIN') { s.st = 'SLOW'; out('ACK,START'); return; }
       if (s.st !== 'READY') return out('NAK,START,BUSY');
-      const rig = s.sk < 2;                                      // 재고 부족 = 반드시 꽝
+      const rig = s.sk < 2;
       s.cr--; s.st = 'SPIN'; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
       out('EVT,GAME,' + s.lv + ',' + 'URDL'[Math.random() * 4 | 0]);
       setTimeout(() => { if (s.st === 'SPIN') s.st = 'SLOW'; }, 4000);
@@ -307,7 +294,6 @@ function simLink() {
   }, close: async () => clearInterval(s.timer) };
 }
 
-// ===== 7. 버튼 =====
 $('bConn').onclick = async () => { if (link) { await link.close(); link = null; $('bConn').textContent = '연결'; return; } try { await connectSerial(); } catch (e) { log('err', e.message); } };
 $('bSim').onclick = async () => { if (link) await link.close(); link = simLink(); $('bConn').textContent = '연결 끊기'; log('dbg', '시뮬레이터 연결'); };
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => send(b.dataset.c));
