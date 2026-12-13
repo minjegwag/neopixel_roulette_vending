@@ -134,7 +134,9 @@ void evt_begin(const char* name) {  // $EVT,이름,...
 
 // ── 튜닝 값 ────────────────────────────────────
 const int COIN_DROP = 60;  // CDS 가 기준보다 이만큼 떨어지면 동전
-const float NEAR_CM = 60.0;  // 초음파 이 안 = 손님
+const float NEAR_CM = 50.0;  // 손님 왔다 = 이 안으로 들어옴
+const float GONE_CM = 70.0;  // 손님 갔다 = 이 밖(또는 측정 실패)이 GONE_MS 동안 계속
+const unsigned long GONE_MS = 1000;  // 50~70cm 사이는 그대로 둬서 경계에서 NEAR/GONE 이 깜빡이지 않게
 const unsigned long STAY_MS = 6000;  // 손님이 떠나도 바퀴·캐롤 6초 더
 const unsigned long AWAY_MS = 30000;  // 동전 넣고 떠난 뒤 30초면 크레딧 비움
 const float COLD_C = 18.0, HOT_C = 26.0;  // 손님 있을 때 링 배경색 구간
@@ -1300,12 +1302,22 @@ void loop() {
 
   // 손님 감지 : 룰렛이 멈춰 있을 때만 150ms 마다
   if ((st == IDLE || st == READY) && now - sonar_t >= 150) {
+    static unsigned long close_t = 0;  // 마지막으로 70cm 안에 보인 시각
+    if (now - sonar_t > 500)  // 룰렛 도는 동안 쉬었으면 다시 1초 기다려 줌
+      close_t = now;
     sonar_t = now;
     dist = read_distance();
-    bool n = dist > 0 && dist < NEAR_CM;
+    if (dist > 0 && dist < GONE_CM)
+      close_t = now;
+    bool n = near;
+    if (!near && dist > 0 && dist <= NEAR_CM)
+      n = true;
+    if (near && now - close_t >= GONE_MS)
+      n = false;
     if (n && !near) {
       mood = pick_mood();
-      if (st == IDLE)
+      // 떠난 지 6초 안에 돌아온 거면 인사 생략 (캐롤 안 끊기게)
+      if (st == IDLE && !(near_t && now - near_t < STAY_MS))
         PLAY(MEL_HELLO);
     }
     if (n != near) {
