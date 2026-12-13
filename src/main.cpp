@@ -1195,7 +1195,7 @@ void setup() {
   cds_base16 = (long)analogRead(CDS_PIN) * 16;
   win_count = (1023 - analogRead(POT_PIN)) / 256 + 1;
   randomSeed(analogRead(CDS_PIN) * 31 + micros());
-  target_dir = random(0, 4);  // 도착 방향은 여기서 한 번만
+  target_dir = 0;  // 도착은 위(12시, ↑ LED) 고정
   target_pix = DIR_PIX[target_dir];
   Serial.print(F("ROULETTE READY  target="));
   Serial.println("URDL"[target_dir]);
