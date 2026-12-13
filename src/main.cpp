@@ -14,14 +14,14 @@
     D6  TB6612 AIN1            (STBY=5V)
     D7  TB6612 AIN2 (2026-11-27 : 재고 LED 빼고 역회전용).  3초 정방향마다 0.4초 역방향 = 걸린 동전 빼기
     D8~D11 방향 LED 위 / 오른쪽 / 아래 / 왼쪽 : 링 둘레 4방 (Active Low).  출발 지점 + 공 위치 표시
-    D12 릴레이 IN : 영업 스위치.  COM = 외부 5V, NO -> 투입 모터 VM + 경사로 조명
+    D12 릴레이 IN : 영업 스위치.  COM = 외부 5V, NO -> 투입 모터 VM (TB6612)
     A0  서보 SG90 신호         Timer1        (10차시, V+ 는 외부 5V, GND 공통)
     [센서]
     A1  가변저항 와이퍼        (5차시, 난이도 다이얼 : 당첨 칸 1~4)
     A2  CDS (GL5528) 분압      (5차시, 5V-CDS-A2-10k-GND, 밝을수록 큰 값)
     A3  DHT22 온습도 S         (8차시, 기계 상태 감시 : 온도 색 + 결로 경고)
     A4  초음파 Trig, A5 Echo   (9차시)
-    경사로 조명 LED : CDS 맞은편.  핀 없이 릴레이 NO-220옴-LED-GND (영업 중에만 켜짐)
+    경사로 조명 LED : CDS 맞은편.  핀 없이 외부 5V-220옴-LED-GND 직결 (릴레이와 무관, 항상 켜짐)
       -> HAS_RELAY = true (12차시 릴레이 제어, 2026-11-30).  모듈 SZH-EK093, 점퍼 H, DC+ 5V / DC- GND
          HAS_MOTOR : TB6612 헤더 납땜 전까지 false (D5·D6 을 안 건드림)
 
@@ -30,7 +30,7 @@
   유지).  2개 미만이면 게임은 하되 반드시 꽝 (당첨돼도 줄 돈이 없으니까.  보정·치트도 무시) 대기   : 사람 없음 =
   당첨칸만 은은하게 숨쉬기, 나머지 칸은 온도 색 (18도 이하 파랑 ~ 30도 이상 주황) 60cm 안에 사람 =
   밝게 회전 + 인사음 영업   : PC 대시보드 영업 시작(SHOP,1) = 릴레이 ON (딸깍), 영업 종료(SHOP,0) = OFF
-             -> 종료하면 투입 모터와 경사로 조명 전원이 물리적으로 끊겨 동전을 안 받는다 (켤 때는 영업 중)
+             -> 종료하면 투입 모터 VM 전원이 물리적으로 끊겨 동전을 안 받는다 (켤 때는 영업 중, 경사로 조명은 항상 켜짐)
     투입   : 손님이 60cm 안에 있으면 투입 바퀴가 천천히 돈다.  투입구에 올린 동전을 물어 안으로 끌고
   간다 동전이 경사로를 굴러 LED-CDS 사이를 지나가면 빛이 가려져 값이 뚝 떨어짐 -> 크레딧 +1 감시   :
   기계 안 습도가 80% 넘으면 결로 경고음 + 대기 화면이 하늘색 물결로 바뀐다 (75% 밑으로 내려가면
@@ -107,7 +107,7 @@ const int CDS_PIN = A2;
 const int DHT_PIN = A3; // 온습도
 const int TRIG_PIN = A4;
 const int ECHO_PIN = A5;
-const bool HAS_RELAY = true; // 릴레이 모듈 (점퍼 H, IN D12).  false 면 D12 안 씀, VM·조명은 외부 5V 직결
+const bool HAS_RELAY = true; // 릴레이 모듈 (점퍼 H, IN D12).  false 면 D12 안 씀, VM 은 외부 5V 직결
 const unsigned long RELAY_HOLD_MS = 3000; // 바꾼 뒤 최소 유지 시간 (접점 보호, 12차시 예제3)
 const bool HAS_MOTOR = true; // TB6612 납땜하고 배선하면 true
 const bool FREE_PLAY = false; // true = 동전 없이 SW1 만으로 룰렛 시험 (크레딧 1 · 재고 자동 채움)
@@ -438,7 +438,7 @@ bool coin_check() {
     return false;
   cds_t = now;
   cds_now = analogRead(CDS_PIN);
-  // 릴레이가 조명을 켜고 끈 직후, 서보가 움직이는 동안, 모터 속도가 바뀌는 동안 : 기준만 다시 잡는다
+  // 릴레이가 바뀐 직후, 서보가 움직이는 동안, 모터 속도가 바뀌는 동안 : 기준만 다시 잡는다
   //   (서보·모터가 외부 5V 를 끌어 쓰면 경사로 조명이 살짝 어두워져 동전으로 착각 -> 흔들기 -> 또 착각 반복)
   if ((long)(coin_mute_until - now) > 0 || servo_on) {
     cds_base16 = (long)cds_now * 16;
@@ -678,8 +678,8 @@ unsigned long mot_t = 0, motor_test_until = 0, coin_mute_until = 0;
 bool open_state = false;
 bool shop_on = true; // 영업 스위치.  PC 의 SHOP,1 / SHOP,0 으로만 바뀐다 (켤 때 = 영업 중)
 
-// 릴레이 = 영업 스위치.  영업 중 = ON (COM-NO 붙음 -> 투입 모터 VM + 경사로 조명에 외부 5V)
-// 바뀔 때 딸깍.  조명이 같이 꺼지고 켜지므로 0.5초 동안 동전 감지를 쉰다.  잦은 ON/OFF 는 금지라 3초 유지
+// 릴레이 = 영업 스위치.  영업 중 = ON (COM-NO 붙음 -> 투입 모터 VM 에 외부 5V.  경사로 조명은 따로 항상 켜짐)
+// 바뀔 때 딸깍.  VM 이 붙고 떨어지며 외부 5V 가 흔들려 조명이 깜빡일 수 있어 0.5초 동안 동전 감지를 쉰다.  잦은 ON/OFF 는 금지라 3초 유지
 unsigned long relay_t = 0;
 void relay_update(bool open_now) {
   if (!HAS_RELAY || open_now == open_state || millis() - relay_t < RELAY_HOLD_MS)
