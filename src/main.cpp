@@ -1,6 +1,6 @@
 /*
   NeoPixel 룰렛 자판기 (마이크로컨트롤러응용 기말, Arduino UNO R3)
-  100원을 넣고 SW1 로 룰렛을 돌려 세운다. 금색 도착 칸에 서면 100원 2개(200원) 배출.
+  100원을 넣고 SW1 로 룰렛을 돌려 세운다. 금색 도착 칸에 서면 100원 배출 (난이도 1·2단계 1개, 3·4단계 2개).
 
   핀
     D2 NeoPixel 링 16칸 RGBW   D3 수동 부저(Timer2 tone)   D4 SW1 (PCINT20 핀 변화 인터럽트)
@@ -51,7 +51,7 @@ const bool FREE_PLAY = false;  // true = 동전 없이 시험
 const int DIR_LEDS[4] = {8, 9, 10,  // 위 오른쪽 아래 왼쪽 (시계방향)
                          11};
 const int STOCK_FULL = 12;  // 리필 개수
-const int PAYOUT = 2;  // 당첨 = 100원 2개
+const int PAYOUT[5] = {0, 1, 1, 2, 2};  // 난이도별 당첨 반환 개수 (1·2단계 1개, 3·4단계 2개)
 const int EMPTY_N = STOCK_FULL + 3;  // 켤 때 통 비우기 배출 횟수
 const bool INIT_ON_BOOT = true;  // 켤 때마다 통 비우기 -> 리필
 const int WITHDRAW_MAX = STOCK_FULL;
@@ -359,6 +359,7 @@ int cds_now = 0;
 int cds_min = 1023;
 int cds_max = 0;
 bool rigged = false;  // 이번 판 재고 부족 -> 무조건 꽝
+int pay_n = 2;  // 이번 판 당첨 반환 개수
 
 bool coin_check() {  // 2ms 마다 읽고, 갑자기 어두워지는 순간 true
   unsigned long now = millis();
@@ -1249,7 +1250,7 @@ void loop() {
   if (FREE_PLAY) {
     if (credits == 0)
       credits = 1;
-    if (stock < PAYOUT)
+    if (stock < PAYOUT[win_count])
       stock_set(STOCK_FULL);
     if (st == IDLE)
       go(READY);
@@ -1369,10 +1370,11 @@ void loop() {
         ring_show();
       }
     }
-    // 출발. 재고가 PAYOUT 미만이면 이번 판은 무조건 꽝 (줄 돈이 없음)
+    // 출발. 재고가 이번 단계 반환 개수보다 적으면 이번 판은 무조건 꽝 (줄 돈이 없음)
     if (sw1) {
       credits--;
-      rigged = stock < PAYOUT;
+      pay_n = PAYOUT[win_count];  // 이번 판 반환 개수 (도는 중엔 난이도 잠금이라 그대로)
+      rigged = stock < pay_n;
       if (rigged) {
         Serial.println(F("[EMPTY] stock low -> this game loses"));
         evt_begin("EMPTY");
@@ -1439,15 +1441,20 @@ void loop() {
           win = is_win(pos) && !rigged;
           if (win) {
             PLAY(MEL_WIN);
-            dispense(PAYOUT);
+            dispense(pay_n);
           } else
             PLAY(MEL_LOSE);
           Serial.print(F("[STOP] pos="));
           Serial.print(pos);
-          Serial.println(win ? F(" WIN 200") : F(" LOSE"));
+          if (win) {
+            Serial.print(F(" WIN x"));
+            Serial.println(pay_n);
+          } else
+            Serial.println(F(" LOSE"));
           evt_begin("RESULT");
           pkt_str(win ? "WIN" : "LOSE");
           pkt_int(pos);
+          pkt_int(win ? pay_n : 0);  // 배출 개수
           pkt_end();
           go(RESULT);
         }
