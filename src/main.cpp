@@ -27,11 +27,10 @@
 
   동작
     재고   : 넣은 동전이 그대로 배출 통에 쌓인다.  넣으면 +1, 내보내면 -1, EEPROM 에 저장 (전원 꺼도
-  유지) LED 1개로 표시.  2개 미만이면 깜빡 + 시작 거부 (당첨돼도 못 주니까) 대기   : 사람 없음 =
+  유지).  2개 미만이면 게임은 하되 반드시 꽝 (당첨돼도 줄 돈이 없으니까.  보정·치트도 무시) 대기   : 사람 없음 =
   당첨칸만 은은하게 숨쉬기, 나머지 칸은 온도 색 (18도 이하 파랑 ~ 30도 이상 주황) 60cm 안에 사람 =
-  밝게 회전 + 인사음 영업   : 재고가 2개 이상이면 릴레이 ON (딸깍) = 영업 중.  모자라면 OFF = 영업
-  종료
-             -> 투입 모터와 경사로 조명 전원이 물리적으로 끊겨 동전을 안 받는다
+  밝게 회전 + 인사음 영업   : PC 대시보드 영업 시작(SHOP,1) = 릴레이 ON (딸깍), 영업 종료(SHOP,0) = OFF
+             -> 종료하면 투입 모터와 경사로 조명 전원이 물리적으로 끊겨 동전을 안 받는다 (켤 때는 영업 중)
     투입   : 손님이 60cm 안에 있으면 투입 바퀴가 천천히 돈다.  투입구에 올린 동전을 물어 안으로 끌고
   간다 동전이 경사로를 굴러 LED-CDS 사이를 지나가면 빛이 가려져 값이 뚝 떨어짐 -> 크레딧 +1 감시   :
   기계 안 습도가 80% 넘으면 결로 경고음 + 대기 화면이 하늘색 물결로 바뀐다 (75% 밑으로 내려가면
@@ -430,6 +429,7 @@ int cds_max = 0;    // 로그용 : 1초 동안 최고값
 int cds_ref = 0;    // 룰렛 출발 순간의 밝기 (치트 기준)
 int bright_n = 0;   // 연속으로 밝았던 횟수
 bool cheat = false, stop_req = false, aimed = false;
+bool rigged = false; // 출발할 때 재고 < PAYOUT -> 이번 판은 무조건 꽝 (줄 돈이 없다)
 
 // 2ms 마다 CDS 를 읽고, 빛이 가려지는 순간 true
 bool coin_check() {
@@ -676,9 +676,9 @@ uint32_t temp_color(int div) {
 int mot_pwm = 0;
 unsigned long mot_t = 0, motor_test_until = 0, coin_mute_until = 0;
 bool open_state = false;
-bool shop_on = true; // false = PC 가 SHOP,0 으로 영업 종료 (재고가 있어도 릴레이 OFF)
+bool shop_on = true; // 영업 스위치.  PC 의 SHOP,1 / SHOP,0 으로만 바뀐다 (켤 때 = 영업 중)
 
-// 릴레이 = 영업 스위치.  재고 2개 이상 = ON (COM-NO 붙음 -> 투입 모터 VM + 경사로 조명에 외부 5V)
+// 릴레이 = 영업 스위치.  영업 중 = ON (COM-NO 붙음 -> 투입 모터 VM + 경사로 조명에 외부 5V)
 // 바뀔 때 딸깍.  조명이 같이 꺼지고 켜지므로 0.5초 동안 동전 감지를 쉰다.  잦은 ON/OFF 는 금지라 3초 유지
 unsigned long relay_t = 0;
 void relay_update(bool open_now) {
@@ -1058,7 +1058,7 @@ void run_cmd(unsigned long now) {
     ack(c);
     pkt_add(arg);
     pkt_end();
-  } else if (!strcmp(c, "SHOP")) { // 영업 1 = 시작(재고 2개 이상이면 릴레이 ON), 0 = 종료
+  } else if (!strcmp(c, "SHOP")) { // 영업 1 = 시작(릴레이 ON), 0 = 종료(릴레이 OFF)
     if (arg != 0 && arg != 1)
       return nak(c, F("ARG"));
     shop_on = arg;
@@ -1231,7 +1231,7 @@ void loop() {
     draw_stock();
     return;
   }
-  relay_update(shop_on && stock >= PAYOUT); // PC 가 영업 종료(SHOP,0)하면 재고가 있어도 OFF
+  relay_update(shop_on); // 릴레이는 PC 영업 시작/종료 명령으로만 (재고와 무관)
   bool m_person = near || (near_t && now - near_t < 3000); // 손님 (떠나고 3초까지, 켜자마자는 아님)
   bool m_pot = (long)(pot_move_until - now) > 0;             // 다이얼 돌리는 중
   bool m_state = st == IDLE || st == READY;                  // 룰렛 안 도는 중
@@ -1399,14 +1399,15 @@ void loop() {
         ring_show();
       }
     }
-    if (sw1 && stock < PAYOUT) { // 당첨돼도 줄 돈이 없다 -> 시작 거부
-      PLAY(MEL_ERR);
-      Serial.println(F("[EMPTY] refill first"));
-      evt_begin(F("EMPTY"));
-      pkt_add(stock);
-      pkt_end();
-    } else if (sw1) { // 출발 지점에서 출발
+    if (sw1) { // 출발 지점에서 출발
       credits--;
+      rigged = stock < PAYOUT; // 당첨돼도 줄 돈이 없다 -> 게임은 하되 반드시 꽝
+      if (rigged) {
+        Serial.println(F("[EMPTY] stock low -> this game loses"));
+        evt_begin(F("EMPTY"));
+        pkt_add(stock);
+        pkt_end();
+      }
       PLAY(MEL_START);
       step_ms = START_MS; // 천천히 출발
       step_t = now;
@@ -1435,14 +1436,17 @@ void loop() {
     if (st == SPIN && !stop_req && (sw1 || now - st_t > AUTO_SLOW_MS)) {
       if (!sw1)
         Serial.println(F("[AUTO] 10s -> slow"));
-      if (cheat)
+      if (cheat && !rigged)
         stop_req = true; // 치트 : 금색 칸에 서는 순간까지 최고 속도로 조금 더 돈다
       else {
         int left = steps_to_stop() + random(0, 3); // 감속하면 남는 칸 + 0~2칸 오차
         int d = (target_pix - (pos + left) % LED_COUNT + LED_COUNT) % LED_COUNT;
         if (d > LED_COUNT / 2)
           d -= LED_COUNT; // 도착 지점까지 -7 ~ +8칸 (음수 = 지나쳐서 섬)
-        if (d != 0 && abs(d) <= ASSIST[win_count] && left + d >= 1) {
+        if (rigged) { // 재고 부족 : 보정 없이, 금색 칸에 설 자리면 한 칸 더 굴린다
+          if (d == 0)
+            left++;
+        } else if (d != 0 && abs(d) <= ASSIST[win_count] && left + d >= 1) {
           left += d; // 보정 : 도착 지점에 서도록
           Serial.print(F("[ASSIST] "));
           Serial.println(d);
@@ -1451,7 +1455,7 @@ void loop() {
         go(SLOW);
       }
     }
-    if (st == SLOW && cheat && !aimed) { // 감속 중에 치트가 걸리면 덤 칸으로 맞춘다
+    if (st == SLOW && cheat && !aimed && !rigged) { // 감속 중에 치트가 걸리면 덤 칸으로 맞춘다
       int left = steps_to_stop();
       while (!is_win((pos + left) % LED_COUNT))
         left++;
@@ -1477,7 +1481,7 @@ void loop() {
         if (step_ms > STOP_MS)
           step_ms = STOP_MS + 1; // 덤 칸은 같은 속도로
         if (--slow_left <= 0) { // 정해 둔 칸 수를 다 갔으면 정지 (덤 칸은 STOP_MS 속도로)
-          win = is_win(pos);
+          win = is_win(pos) && !rigged; // 재고 부족 판은 절대 당첨 아님 (위에서 금색 칸을 피했다)
           if (win) {
             PLAY(MEL_WIN);
             dispense(PAYOUT);
