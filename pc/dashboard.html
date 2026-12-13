@@ -197,7 +197,6 @@ function onEvent(k, a) {
   else if (k === 'OPEN') say('영업 시작 (릴레이 ON)');
   else if (k === 'CLOSE') say('영업 종료 (릴레이 OFF)', 'err');
   else if (k === 'LEVEL') say('난이도 ' + a[0] + '단계');
-  else if (k === 'CHEAT') say('치트 감지! 플래시 (CDS ' + a[0] + ')', 'err');
   else say(k + ' ' + a.join(', '));
   showStats(); drawRing();
 }

@@ -27,7 +27,7 @@
 
   동작
     재고   : 넣은 동전이 그대로 배출 통에 쌓인다.  넣으면 +1, 내보내면 -1, EEPROM 에 저장 (전원 꺼도
-  유지).  2개 미만이면 게임은 하되 반드시 꽝 (당첨돼도 줄 돈이 없으니까.  보정·치트도 무시) 대기   : 사람 없음 =
+  유지).  2개 미만이면 게임은 하되 반드시 꽝 (당첨돼도 줄 돈이 없으니까.  보정도 무시) 대기   : 사람 없음 =
   당첨칸만 은은하게 숨쉬기, 나머지 칸은 온도 색 (18도 이하 파랑 ~ 30도 이상 주황) 60cm 안에 사람 =
   밝게 회전 + 인사음 영업   : PC 대시보드 영업 시작(SHOP,1) = 릴레이 ON (딸깍), 영업 종료(SHOP,0) = OFF
              -> 종료하면 투입 모터 VM 전원이 물리적으로 끊겨 동전을 안 받는다 (켤 때는 영업 중, 경사로 조명은 항상 켜짐)
@@ -52,9 +52,6 @@
              돌고 있는 중에는 잠근다 (중간에 바꿔 치기 방지).
     결과   : 금색 칸이면 당첨 멜로디 + 서보 원판 2번 -> 200원 배출, 방향 LED 4개 같이 깜빡
              아니면 꽝 멜로디, 공이 선 쪽 방향 LED 만 깜빡
-    치트   : (비밀) 룰렛이 도는 중에 뚜껑 "100" 의 0 속 구멍으로 폰 플래시를 비추면 CDS 값이
-             출발 때보다 CHEAT_RISE 이상 뛴다 -> 감속이 끝나도 공이 금색 칸까지 한 칸씩 더 기어가서
-  선다. 어두워지는 쪽은 동전 신호와 같아서 치트로 안 쓴다.  소리 없이 시리얼에만 [CHEAT]
 
   PC 연동 (UART 9600 8N1, 명세 docs/protocol.md, PC 프로그램 pc/dashboard.html)
     PC -> UNO 명령 : $PING  $GET  $STREAM,ms  $COIN,n  $START  $STOP  $OUT,n  $LEVEL,n  $SHOP,0|1   (*체크섬)
@@ -66,8 +63,8 @@
     out (또는 인출) = 동전을 최대 WITHDRAW_MAX 개까지 계속 배출. SW1 (또는 s) 누르면 지금 것까지만 내고 멈춤
     c = 동전 1개   p = 배출 1회   f = 재고 가득(12)   e = 재고 0   d = 결로 경고 시험 (습도 +30
   켜기/끄기) j = 원판 흔들기   h = 서보 HOME 고정   o = 서보 DROP 고정   x = 서보 풀기   m = 투입
-  바퀴 2초 (HAS_MOTOR 일 때) k = 치트 켜기 (도는 중에 보내기)   s = SW1 누르기 로그의 min / max =
-  지난 1초 동안 CDS 가 가장 어두웠던 / 밝았던 값 (동전 = min 이 뚝, 플래시 = max 가 확)
+  바퀴 2초 (HAS_MOTOR 일 때) s = SW1 누르기 로그의 min / max =
+  지난 1초 동안 CDS 가 가장 어두웠던 / 밝았던 값 (동전 = min 이 뚝)
 
   핵심 4가지 (조교 설명용)
     1. 전부 millis() 비블로킹 상태 기계. 룰렛, 멜로디, 서보 배출, 투입 바퀴가 동시에 돈다.
@@ -197,7 +194,6 @@ void evt_begin(const __FlashStringHelper* name) { // 이벤트 : $EVT,이름,...
 
 // ── 튜닝 값 ───────────────────────────────────────────
 const int COIN_DROP = 60;          // CDS 값이 기준보다 이만큼 떨어지면 동전
-const int CHEAT_RISE = 150;        // 룰렛 출발 때보다 이만큼 밝아지면 치트 (플래시)
 const float NEAR_CM = 60.0;        // 이 안에 사람이 있으면 손님 모드
 const unsigned int START_MS = 180; // 출발 속도 (한 칸 ms)
 const unsigned int STOP_MS = 450;  // 한 칸 간격이 이보다 길어지면 정지
@@ -426,9 +422,6 @@ unsigned long cds_t = 0, dark_t = 0;
 int cds_now = 0;
 int cds_min = 1023; // 로그용 : 1초 동안 최저값
 int cds_max = 0;    // 로그용 : 1초 동안 최고값
-int cds_ref = 0;    // 룰렛 출발 순간의 밝기 (치트 기준)
-int bright_n = 0;   // 연속으로 밝았던 횟수
-bool cheat = false, stop_req = false, aimed = false;
 bool rigged = false; // 출발할 때 재고 < PAYOUT -> 이번 판은 무조건 꽝 (줄 돈이 없다)
 
 // 2ms 마다 CDS 를 읽고, 빛이 가려지는 순간 true
@@ -1119,10 +1112,6 @@ void text_cmd(unsigned long now) {
     servo_detach();
     Serial.println(F("[TEST] servo off"));
   }
-  if (cmd == 'k' && (st == SPIN || st == SLOW)) {
-    cheat = true;
-    Serial.println(F("[CHEAT] test"));
-  }
   if (cmd == 'd') {
     damp_test = !damp_test;
     dht_t = 0;
@@ -1264,21 +1253,6 @@ void loop() {
   bool coin = coin_check();
   coin = coin || coin_add > 0;
 
-  // ── 치트 : 도는 중에 플래시 (2ms 샘플 5번 연속 = 10ms 이상 밝음) ──
-  if ((st == SPIN || st == SLOW) && !cheat) {
-    bright_n = (cds_now > cds_ref + CHEAT_RISE) ? bright_n + 1 : 0;
-    if (bright_n >= 5) {
-      cheat = true;
-      Serial.print(F("[CHEAT] cds="));
-      Serial.print(cds_now);
-      Serial.print(F(" ref="));
-      Serial.println(cds_ref);
-      evt_begin(F("CHEAT"));
-      pkt_add(cds_now);
-      pkt_end();
-    }
-  }
-
   if (coin) {
     int n = max(coin_add, 1); // 진짜 동전 1개 또는 PC 가 넣은 n개
     coin_add = 0;
@@ -1411,9 +1385,6 @@ void loop() {
       PLAY(MEL_START);
       step_ms = START_MS; // 천천히 출발
       step_t = now;
-      cds_ref = cds_base16 / 16; // 치트 기준 밝기
-      bright_n = 0;
-      cheat = stop_req = aimed = false;
       go(SPIN);
       Serial.print(F("[SPIN] from "));
       Serial.print("URDL"[start_dir]);
@@ -1433,34 +1404,23 @@ void loop() {
       sw1 = false;
     if (sw1)
       Serial.println(F("[SW1] stop"));
-    if (st == SPIN && !stop_req && (sw1 || now - st_t > AUTO_SLOW_MS)) {
+    if (st == SPIN && (sw1 || now - st_t > AUTO_SLOW_MS)) {
       if (!sw1)
         Serial.println(F("[AUTO] 10s -> slow"));
-      if (cheat && !rigged)
-        stop_req = true; // 치트 : 금색 칸에 서는 순간까지 최고 속도로 조금 더 돈다
-      else {
-        int left = steps_to_stop() + random(0, 3); // 감속하면 남는 칸 + 0~2칸 오차
-        int d = (target_pix - (pos + left) % LED_COUNT + LED_COUNT) % LED_COUNT;
-        if (d > LED_COUNT / 2)
-          d -= LED_COUNT; // 도착 지점까지 -7 ~ +8칸 (음수 = 지나쳐서 섬)
-        if (rigged) { // 재고 부족 : 보정 없이, 금색 칸에 설 자리면 한 칸 더 굴린다
-          if (d == 0)
-            left++;
-        } else if (d != 0 && abs(d) <= ASSIST[win_count] && left + d >= 1) {
-          left += d; // 보정 : 도착 지점에 서도록
-          Serial.print(F("[ASSIST] "));
-          Serial.println(d);
-        }
-        slow_left = left;
-        go(SLOW);
+      int left = steps_to_stop() + random(0, 3); // 감속하면 남는 칸 + 0~2칸 오차
+      int d = (target_pix - (pos + left) % LED_COUNT + LED_COUNT) % LED_COUNT;
+      if (d > LED_COUNT / 2)
+        d -= LED_COUNT; // 도착 지점까지 -7 ~ +8칸 (음수 = 지나쳐서 섬)
+      if (rigged) { // 재고 부족 : 보정 없이, 금색 칸에 설 자리면 한 칸 더 굴린다
+        if (d == 0)
+          left++;
+      } else if (d != 0 && abs(d) <= ASSIST[win_count] && left + d >= 1) {
+        left += d; // 보정 : 도착 지점에 서도록
+        Serial.print(F("[ASSIST] "));
+        Serial.println(d);
       }
-    }
-    if (st == SLOW && cheat && !aimed && !rigged) { // 감속 중에 치트가 걸리면 덤 칸으로 맞춘다
-      int left = steps_to_stop();
-      while (!is_win((pos + left) % LED_COUNT))
-        left++;
       slow_left = left;
-      aimed = true;
+      go(SLOW);
     }
     if (now - step_t >= step_ms) {
       step_t = now;
@@ -1472,11 +1432,7 @@ void loop() {
         if (step_ms < TOP_MS[win_count])
           step_ms = TOP_MS[win_count];
       }
-      if (st == SPIN && stop_req && is_win((pos + steps_to_stop()) % LED_COUNT)) {
-        slow_left = steps_to_stop(); // 지금 감속하면 정확히 금색 칸에 선다
-        aimed = true;
-        go(SLOW);
-      } else if (st == SLOW) {
+      if (st == SLOW) {
         step_ms = step_ms * DECEL[win_count] / 100 + 1;
         if (step_ms > STOP_MS)
           step_ms = STOP_MS + 1; // 덤 칸은 같은 속도로
