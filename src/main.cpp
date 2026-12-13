@@ -84,44 +84,53 @@ public:
 Ring ring(LED_COUNT, NEO_PIN, NEO_GRBW + NEO_KHZ800);
 DHT dht(DHT_PIN, DHT22);
 
-// ── UART 송신 : $TYPE,필드*CS\n ────────────────
-// tx 로 print 하면 Serial 로 나가면서 체크섬(XOR)도 같이 쌓인다
-class CsPrint : public Print {
-public:
-  byte cs = 0;
-  size_t write(uint8_t c) override {
-    cs ^= c;
-    return Serial.write(c);
-  }
-};
-CsPrint tx;
+// ── UART 송신 : $본문*CS\n  (본문 = TYPE,필드,필드...) ─────
+// 1) pkt 문자 배열에 본문을 이어 붙인다 (strcpy / strcat / sprintf)
+// 2) pkt_end() 에서 for 문으로 본문 글자를 전부 XOR -> 체크섬
+// 3) Serial.print 로 '$' + 본문 + '*' + 체크섬 16진 2자리 + '\n'
+char pkt[64];  // 보낼 한 줄의 본문 ('$' 와 '*' 사이)
 
-void pkt_begin(const __FlashStringHelper* type) {  // "$TYPE"
-  Serial.write('$');
-  tx.cs = 0;
-  tx.print(type);
+void pkt_begin(const char* type) {  // 본문 시작 = TYPE
+  strcpy(pkt, type);
 }
-template <typename T> void pkt_add(T v) {  // ",값"
-  tx.write(',');
-  tx.print(v);
+void pkt_str(const char* s) {  // ",글자열"
+  strcat(pkt, ",");
+  strcat(pkt, s);
 }
-void pkt_addf(float v) {  // 소수 1자리, 실패(NaN)면 NA
-  tx.write(',');
-  if (isnan(v))
-    tx.print(F("NA"));
-  else
-    tx.print(v, 1);
+void pkt_char(char ch) {  // ",글자 하나"  (방향 U R D L)
+  char t[3] = {',', ch, 0};
+  strcat(pkt, t);
 }
-void pkt_end() {  // "*CS\n"
-  Serial.write('*');
-  if (tx.cs < 0x10)
-    Serial.write('0');
-  Serial.print(tx.cs, HEX);
-  Serial.write('\n');
+void pkt_int(long v) {  // ",정수"
+  char t[12];
+  sprintf(t, ",%ld", v);
+  strcat(pkt, t);
 }
-void evt_begin(const __FlashStringHelper* name) {  // $EVT,이름,...
-  pkt_begin(F("EVT"));
-  pkt_add(name);
+void pkt_float(float v) {  // ",소수 1자리"  센서 읽기 실패(NaN)면 ",NA"
+  if (isnan(v)) {
+    strcat(pkt, ",NA");
+    return;
+  }
+  char t[12];
+  dtostrf(v, 0, 1, t);  // AVR 의 sprintf 는 %f 를 못 써서 dtostrf 로 변환
+  strcat(pkt, ",");
+  strcat(pkt, t);
+}
+void pkt_end() {  // 체크섬 계산해서 한 줄 보내기
+  byte cs = 0;
+  for (int i = 0; pkt[i] != 0; i++)
+    cs ^= pkt[i];  // XOR 체크섬
+  Serial.print('$');
+  Serial.print(pkt);
+  Serial.print('*');
+  if (cs < 0x10)
+    Serial.print('0');  // 항상 2자리
+  Serial.print(cs, HEX);
+  Serial.print('\n');
+}
+void evt_begin(const char* name) {  // $EVT,이름,...
+  pkt_begin("EVT");
+  pkt_str(name);
 }
 
 // ── 튜닝 값 ────────────────────────────────────
@@ -258,7 +267,7 @@ const Note MEL_WISH[] PROGMEM = {
 const Note* const MEL_CAROL = CAROL_SONG == 1 ? MEL_WISH : MEL_JINGLE;
 const int CAROL_LEN = CAROL_SONG == 1 ? sizeof(MEL_WISH) / sizeof(Note) : sizeof(MEL_JINGLE) / sizeof(Note);
 
-const Note* mel = nullptr;
+const Note* mel = NULL;
 int mel_len = 0, mel_idx = 0;
 unsigned long mel_t = 0;
 byte mel_gate = 90;  // 음 길이 중 실제로 울리는 비율 %
@@ -286,7 +295,7 @@ void melody_update() {  // loop 마다 : 음 길이가 지나면 다음 음
   if (millis() - mel_t >= pgm_read_word(&mel[mel_idx].ms)) {
     mel_idx++;
     if (mel_idx >= mel_len) {
-      mel = nullptr;
+      mel = NULL;
       noTone(BUZZER_PIN);
       return;
     }
@@ -453,8 +462,8 @@ void pot_update() {
     tone(BUZZER_PIN, 600 + win_count * 200, 40);
     Serial.print(F("[LEVEL] win slots="));
     Serial.println(win_count);
-    evt_begin(F("LEVEL"));
-    pkt_add(win_count);
+    evt_begin("LEVEL");
+    pkt_int(win_count);
     pkt_end();
   }
 }
@@ -512,8 +521,8 @@ void dispense_update() {  // loop 마다 : 시간이 되면 다음 단계
     stock_set(stock - 1);
     Serial.print(F("[PAY] 100  stock="));
     Serial.println(stock);
-    evt_begin(F("PAY"));
-    pkt_add(stock);
+    evt_begin("PAY");
+    pkt_int(stock);
     pkt_end();
     if (disp_left > 0) {
       servo_write(ANG_DROP);
@@ -548,15 +557,15 @@ void dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 �
     Serial.print(F("[DAMP] rh="));
     Serial.print(rh, 1);
     Serial.println(F(" condensation risk"));
-    evt_begin(F("DAMP"));
-    pkt_addf(rh);
+    evt_begin("DAMP");
+    pkt_float(rh);
     pkt_end();
   } else if (damp && rh < DAMP_OFF) {
     damp = false;
     Serial.print(F("[DRY] rh="));
     Serial.println(rh, 1);
-    evt_begin(F("DRY"));
-    pkt_addf(rh);
+    evt_begin("DRY");
+    pkt_float(rh);
     pkt_end();
   }
 }
@@ -582,7 +591,7 @@ void relay_update(bool open_now) {  // 릴레이 ON = 투입 모터 VM 에 외�
   digitalWrite(RELAY_PIN, open_now ? RELAY_ON : RELAY_OFF);
   coin_mute_until = millis() + 500;
   Serial.println(open_now ? F("[OPEN] relay on") : F("[CLOSED] relay off"));
-  evt_begin(open_now ? F("OPEN") : F("CLOSE"));
+  evt_begin(open_now ? "OPEN" : "CLOSE");
   pkt_end();
 }
 
@@ -659,12 +668,12 @@ Mood pick_mood() {
   return MILD;
 }
 
-const __FlashStringHelper* mood_name(Mood m) {
+const char* mood_name(Mood m) {
   switch (m) {
-  case COLD: return F("COLD");
-  case HOT: return F("HOT");
-  case HUMID: return F("HUMID");
-  default: return F("MILD");
+  case COLD: return "COLD";
+  case HOT: return "HOT";
+  case HUMID: return "HUMID";
+  default: return "MILD";
   }
 }
 
@@ -776,8 +785,8 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
     PLAY(MEL_FILL);
     Serial.print(F("[FILL] stock="));
     Serial.println(stock);
-    evt_begin(F("FILL"));
-    pkt_add(stock);
+    evt_begin("FILL");
+    pkt_int(stock);
     pkt_end();
     return false;
   }
@@ -810,8 +819,8 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
       PLAY(MEL_FILL);
       Serial.print(F("[OUT] done  stock="));
       Serial.println(stock);
-      evt_begin(F("OUTEND"));
-      pkt_add(stock);
+      evt_begin("OUTEND");
+      pkt_int(stock);
       pkt_end();
     }
   }
@@ -832,8 +841,8 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
       PLAY(MEL_FILL);
       Serial.print(F("[FILL] stock="));
       Serial.println(stock);
-      evt_begin(F("FILL"));
-      pkt_add(stock);
+      evt_begin("FILL");
+      pkt_int(stock);
       pkt_end();
     }
   }
@@ -845,57 +854,57 @@ unsigned int stream_ms = 1000;  // STA 자동 전송 주기 (0 = 끔)
 unsigned long sta_t = 0;
 int coin_add = 0;  // PC COIN·시리얼 coin 으로 넣은 동전 (loop 에서 처리)
 
-const __FlashStringHelper* state_name() {
+const char* state_name() {
   if (init_phase == 3)
-    return F("OUT");
+    return "OUT";
   if (init_phase)
-    return F("INIT");
+    return "INIT";
   switch (st) {
-  case IDLE: return F("IDLE");
-  case READY: return F("READY");
-  case SPIN: return F("SPIN");
-  case SLOW: return F("SLOW");
-  default: return F("RESULT");
+  case IDLE: return "IDLE";
+  case READY: return "READY";
+  case SPIN: return "SPIN";
+  case SLOW: return "SLOW";
+  default: return "RESULT";
   }
 }
 
 void send_sta() {  // $STA, 13필드
-  pkt_begin(F("STA"));
-  pkt_add(state_name());
-  pkt_add(credits);
-  pkt_add(stock);
-  pkt_add(win_count);
-  pkt_add("URDL"[target_dir]);
+  pkt_begin("STA");
+  pkt_str(state_name());
+  pkt_int(credits);
+  pkt_int(stock);
+  pkt_int(win_count);
+  pkt_char("URDL"[target_dir]);
   if (dist < 0)
-    pkt_add(-1);
+    pkt_int(-1);
   else
-    pkt_addf(dist);
-  pkt_addf(temp_c);
-  pkt_addf(rh);
-  pkt_add(cds_now);
-  pkt_add(pot_raw);
-  pkt_add(mot_rev ? -mot_pwm : mot_pwm);
-  pkt_add(open_state ? 1 : 0);
-  pkt_add(shop_on ? 1 : 0);
+    pkt_float(dist);
+  pkt_float(temp_c);
+  pkt_float(rh);
+  pkt_int(cds_now);
+  pkt_int(pot_raw);
+  pkt_int(mot_rev ? -mot_pwm : mot_pwm);
+  pkt_int(open_state ? 1 : 0);
+  pkt_int(shop_on ? 1 : 0);
   pkt_end();
 }
 
-void nak(const char* cmd, const __FlashStringHelper* code) {
-  pkt_begin(F("NAK"));
-  pkt_add(cmd);
-  pkt_add(code);
+void nak(const char* cmd, const char* code) {
+  pkt_begin("NAK");
+  pkt_str(cmd);
+  pkt_str(code);
   pkt_end();
 }
-void ack(const char* cmd) {  // 뒤에 pkt_add 로 값 붙이고 pkt_end
-  pkt_begin(F("ACK"));
-  pkt_add(cmd);
+void ack(const char* cmd) {  // 뒤에 pkt_int 등으로 값 붙이고 pkt_end
+  pkt_begin("ACK");
+  pkt_str(cmd);
 }
 
 // '$' 줄 : 형식 -> 체크섬 -> 이름·인자 -> 상태 검사 -> 실행, 반드시 ACK 또는 NAK
 void run_cmd(unsigned long now) {
   char* star = strchr(rx_buf, '*');
   if (!star || strlen(star) != 3 || !isxdigit(star[1]) || !isxdigit(star[2])) {
-    nak("?", F("FMT"));
+    nak("?", "FMT");
     return;
   }
   *star = 0;
@@ -903,8 +912,8 @@ void run_cmd(unsigned long now) {
   byte sum = 0;
   for (char* q = c; *q; q++)
     sum ^= *q;
-  if (sum != strtol(star + 1, nullptr, 16)) {
-    nak("?", F("CS"));
+  if (sum != strtol(star + 1, NULL, 16)) {
+    nak("?", "CS");
     return;
   }
   long arg = -1;
@@ -914,7 +923,7 @@ void run_cmd(unsigned long now) {
     char* end;
     arg = strtol(comma + 1, &end, 10);
     if (end == comma + 1 || *end || arg < 0) {
-      nak(c, F("ARG"));
+      nak(c, "ARG");
       return;
     }
   }
@@ -922,78 +931,100 @@ void run_cmd(unsigned long now) {
 
   if (!strcmp(c, "PING")) {
     ack(c);
-    pkt_add(now / 1000);
+    pkt_int(now / 1000);
     pkt_end();
   } else if (!strcmp(c, "GET")) {
     send_sta();
   } else if (!strcmp(c, "STREAM")) {
-    if (!(arg == 0 || (arg >= 200 && arg <= 5000)))
-      return nak(c, F("ARG"));
+    if (!(arg == 0 || (arg >= 200 && arg <= 5000))) {
+      nak(c, "ARG");
+      return;
+    }
     stream_ms = arg;
     ack(c);
-    pkt_add(arg);
+    pkt_int(arg);
     pkt_end();
   } else if (!strcmp(c, "COIN")) {
     if (arg == -1)
       arg = 1;
-    if (arg < 1 || arg > 9)
-      return nak(c, F("ARG"));
-    if (init_phase)
-      return nak(c, F("BUSY"));
+    if (arg < 1 || arg > 9) {
+      nak(c, "ARG");
+      return;
+    }
+    if (init_phase) {
+      nak(c, "BUSY");
+      return;
+    }
     coin_add += arg;
     ack(c);
-    pkt_add(credits + coin_add);
+    pkt_int(credits + coin_add);
     pkt_end();
   } else if (!strcmp(c, "START")) {  // SW1 과 같은 플래그 -> 버튼과 같은 경로
     bool ok = init_phase == 1 || init_phase == 2 ||
               (init_phase == 0 && ((st == READY && !coin_fx) || st == SPIN || st == SLOW));
-    if (arg != -1)
-      return nak(c, F("ARG"));
-    if (!ok)
-      return nak(c, F("BUSY"));
+    if (arg != -1) {
+      nak(c, "ARG");
+      return;
+    }
+    if (!ok) {
+      nak(c, "BUSY");
+      return;
+    }
     ser_sw1 = true;
     ack(c);
     pkt_end();
   } else if (!strcmp(c, "STOP")) {
-    if (init_phase != 3)
-      return nak(c, F("BUSY"));
+    if (init_phase != 3) {
+      nak(c, "BUSY");
+      return;
+    }
     ser_sw1 = true;
     ack(c);
     pkt_end();
   } else if (!strcmp(c, "OUT")) {
     if (arg == -1)
       arg = WITHDRAW_MAX;
-    if (arg < 1 || arg > WITHDRAW_MAX)
-      return nak(c, F("ARG"));
-    if (!idle || ds != D_IDLE || stock == 0)
-      return nak(c, F("BUSY"));
+    if (arg < 1 || arg > WITHDRAW_MAX) {
+      nak(c, "ARG");
+      return;
+    }
+    if (!idle || ds != D_IDLE || stock == 0) {
+      nak(c, "BUSY");
+      return;
+    }
     init_phase = 3;
     dispense(arg);
     ack(c);
-    pkt_add(arg);
+    pkt_int(arg);
     pkt_end();
   } else if (!strcmp(c, "LEVEL")) {
-    if (arg < 0 || arg > 4)
-      return nak(c, F("ARG"));
-    if (!idle)
-      return nak(c, F("BUSY"));
+    if (arg < 0 || arg > 4) {
+      nak(c, "ARG");
+      return;
+    }
+    if (!idle) {
+      nak(c, "BUSY");
+      return;
+    }
     level_fix = arg;
     if (arg) {
       win_count = arg;
       preview_until = now + 1500;
     }
     ack(c);
-    pkt_add(arg);
+    pkt_int(arg);
     pkt_end();
   } else if (!strcmp(c, "SHOP")) {  // 영업 시작/종료 = 릴레이
-    if (arg != 0 && arg != 1)
-      return nak(c, F("ARG"));
+    if (arg != 0 && arg != 1) {
+      nak(c, "ARG");
+      return;
+    }
     shop_on = arg;
     ack(c);
-    pkt_add(arg);
+    pkt_int(arg);
     pkt_end();
   } else
-    nak(c, F("CMD"));
+    nak(c, "CMD");
 }
 
 // '$' 없는 줄 = 시리얼 모니터 테스트 명령 (응답 없음)
@@ -1069,7 +1100,7 @@ void serial_poll(unsigned long now) {  // loop 맨 앞 : STA 주기 전송 + 한
     return;
   if (rx_long) {
     rx_long = false;
-    nak("?", F("LONG"));
+    nak("?", "LONG");
   } else if (rx_buf[0] == '$')
     run_cmd(now);
   else
@@ -1153,7 +1184,7 @@ void loop() {
   if (init_update(now)) {  // 초기화·인출 중 : 바퀴·캐롤 끄고 아래 게임 FSM 건너뜀
     motor_update(now, false);
     if (mel == MEL_CAROL) {
-      mel = nullptr;
+      mel = NULL;
       noTone(BUZZER_PIN);
     }
     draw_stock();
@@ -1187,7 +1218,7 @@ void loop() {
     if (mot_pwm > 0 && !mel)
       play(MEL_CAROL, CAROL_LEN);
     else if (mot_pwm == 0 && mel == MEL_CAROL) {
-      mel = nullptr;
+      mel = NULL;
       noTone(BUZZER_PIN);
     }
   }
@@ -1210,9 +1241,9 @@ void loop() {
     Serial.print(credits);
     Serial.print(F(" stock="));
     Serial.println(stock);
-    evt_begin(F("COIN"));
-    pkt_add(n);
-    pkt_add(credits);
+    evt_begin("COIN");
+    pkt_int(n);
+    pkt_int(credits);
     pkt_end();
     if (st == IDLE)
       go(READY);
@@ -1251,10 +1282,10 @@ void loop() {
         Serial.print(mood_name(mood));
       }
       Serial.println();
-      evt_begin(n ? F("NEAR") : F("GONE"));
-      pkt_addf(dist);
+      evt_begin(n ? "NEAR" : "GONE");
+      pkt_float(dist);
       if (n)
-        pkt_add(mood_name(mood));
+        pkt_str(mood_name(mood));
       pkt_end();
     }
     near = n;
@@ -1297,8 +1328,8 @@ void loop() {
     if (!coin_fx && !near && now - away_t >= AWAY_MS) {
       Serial.print(F("[TIMEOUT] credits="));
       Serial.println(credits);
-      evt_begin(F("TIMEOUT"));
-      pkt_add(credits);
+      evt_begin("TIMEOUT");
+      pkt_int(credits);
       pkt_end();
       credits = 0;
       go(IDLE);
@@ -1347,8 +1378,8 @@ void loop() {
       rigged = stock < PAYOUT;
       if (rigged) {
         Serial.println(F("[EMPTY] stock low -> this game loses"));
-        evt_begin(F("EMPTY"));
-        pkt_add(stock);
+        evt_begin("EMPTY");
+        pkt_int(stock);
         pkt_end();
       }
       PLAY(MEL_START);
@@ -1359,9 +1390,9 @@ void loop() {
       Serial.print("URDL"[start_dir]);
       Serial.print(F(" -> target "));
       Serial.println("URDL"[target_dir]);
-      evt_begin(F("GAME"));
-      pkt_add(win_count);
-      pkt_add("URDL"[start_dir]);
+      evt_begin("GAME");
+      pkt_int(win_count);
+      pkt_char("URDL"[start_dir]);
       pkt_end();
     }
     break;
@@ -1417,9 +1448,9 @@ void loop() {
           Serial.print(F("[STOP] pos="));
           Serial.print(pos);
           Serial.println(win ? F(" WIN 200") : F(" LOSE"));
-          evt_begin(F("RESULT"));
-          pkt_add(win ? F("WIN") : F("LOSE"));
-          pkt_add(pos);
+          evt_begin("RESULT");
+          pkt_str(win ? "WIN" : "LOSE");
+          pkt_int(pos);
           pkt_end();
           go(RESULT);
         }
