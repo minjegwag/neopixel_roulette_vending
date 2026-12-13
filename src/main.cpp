@@ -50,7 +50,7 @@ const bool HAS_MOTOR = true;
 const bool FREE_PLAY = false;  // true = 동전 없이 시험
 const int DIR_LEDS[4] = {8, 9, 10,  // 위 오른쪽 아래 왼쪽 (시계방향)
                          11};
-const int STOCK_FULL = 12;  // 리필 개수
+const int STOCK_FULL = 5;  // 리필 개수
 const int PAYOUT[5] = {0, 1, 1, 2, 2};  // 난이도별 당첨 반환 개수 (1·2단계 1개, 3·4단계 2개)
 const int EMPTY_N = STOCK_FULL + 3;  // 켤 때 통 비우기 배출 횟수
 const bool INIT_ON_BOOT = true;  // 켤 때마다 통 비우기 -> 리필
@@ -1031,7 +1031,7 @@ void run_cmd(unsigned long now) {
 }
 
 // '$' 없는 줄 = 시리얼 모니터 테스트 명령 (응답 없음)
-// coin 동전, out 인출, p 배출 1, j 흔들기, f/e 재고 12/0, h/o/x 서보, d 습도+30, s SW1, m 바퀴 2초
+// coin 동전, out 인출, p 배출 1, j 흔들기, f/e 재고 가득(5)/0, h/o/x 서보, d 습도+30, s SW1, m 바퀴 2초
 void text_cmd(unsigned long now) {
   for (char* q = rx_buf; *q; q++)
     if (*q >= 'A' && *q <= 'Z')
@@ -1061,7 +1061,8 @@ void text_cmd(unsigned long now) {
   }
   if (cmd == 'f') {
     stock_set(STOCK_FULL);
-    Serial.println(F("[TEST] stock=12"));
+    Serial.print(F("[TEST] stock="));
+    Serial.println(STOCK_FULL);
   }
   if (cmd == 'e') {
     stock_set(0);

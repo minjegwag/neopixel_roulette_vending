@@ -74,7 +74,7 @@ input[type=number]{width:60px}
       동전 <input type="number" id="nCoin" min="1" max="9" value="1"><button id="bCoin">넣기</button>
       <button class="pri" data-c="START" title="SW1 한 번 누른 것과 같음">START / 정지</button></div>
     <div class="row"><span class="lab">인출</span>
-      <input type="number" id="nOut" min="1" max="12" value="12">개 <button id="bOut">배출</button><button data-c="STOP">멈춤</button></div>
+      <input type="number" id="nOut" min="1" max="5" value="5">개 <button id="bOut">배출</button><button data-c="STOP">멈춤</button></div>
     <div class="row"><span class="lab">난이도</span>
       <select id="sLevel"><option value="0">다이얼 자동</option><option value="1">1 (쉬움)</option><option value="2">2</option><option value="3">3</option><option value="4">4 (어려움)</option></select><button id="bLevel">적용</button></div>
     <div class="row"><span class="lab">영업</span>
@@ -155,7 +155,7 @@ function settle(cmd) { if (pending && (pending.cmd === cmd || cmd === '?')) { cl
 const DIR = { U: '위 ↑', R: '오른쪽 →', D: '아래 ↓', L: '왼쪽 ←' };
 const DIR_PIX = { U: 0, R: 4, D: 8, L: 12 };
 const STATE_KO = { INIT: '초기화', IDLE: '대기', READY: '준비 (START 대기)', SPIN: '회전', SLOW: '감속', RESULT: '결과', OUT: '인출 중' };
-const HINT = { INIT: '통 비우는 중 / 비운 뒤 동전 12개 넣고 START', IDLE: '동전을 넣으면 시작', READY: 'START 로 출발', SPIN: 'START 로 감속', OUT: '멈춤으로 중단' };
+const HINT = { INIT: '통 비우는 중 / 비운 뒤 동전 5개 넣고 START', IDLE: '동전을 넣으면 시작', READY: 'START 로 출발', SPIN: 'START 로 감속', OUT: '멈춤으로 중단' };
 const NAK_KO = { CS: '체크섬', FMT: '형식', LONG: '너무 긴 줄', CMD: '모르는 명령', ARG: '인자 오류', BUSY: '지금 못 함' };
 const MOOD_KO = { COLD: '추움 (파랑·하늘)', MILD: '보통 (빨강·파랑)', HOT: '더움 (주황·빨강)', HUMID: '습함 (청록)' };
 const stat = { game: 0, win: 0, in: 0, out: 0, near: 0 };
@@ -266,7 +266,7 @@ async function connectSerial() {
 
 // ===== 6. 시뮬레이터 : 보드 없이 화면·오류 처리 시험 (펌웨어와 같은 응답) =====
 function simLink() {
-  const s = { st: 'IDLE', cr: 0, sk: 12, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
+  const s = { st: 'IDLE', cr: 0, sk: 5, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
   const out = body => setTimeout(() => onLine('$' + body + '*' + cs(body)), 20);
   const sta = () => out(['STA', s.st, s.cr, s.sk, s.lv, s.tg, (40 + Math.random() * 30).toFixed(1), '23.4', '41.0',
     600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop ? 150 : 0) : 0, s.shop, s.shop].join(','));
@@ -298,7 +298,7 @@ function simLink() {
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
       return;
     }
-    if (k === 'OUT') { const c = n ?? 12; if (!(c >= 1 && c <= 12)) return out('NAK,OUT,ARG'); if (!idle || !s.sk) return out('NAK,OUT,BUSY');
+    if (k === 'OUT') { const c = n ?? 5; if (!(c >= 1 && c <= 5)) return out('NAK,OUT,ARG'); if (!idle || !s.sk) return out('NAK,OUT,BUSY');
       s.st = 'OUT'; s.out = c; out('ACK,OUT,' + c);
       const t = setInterval(() => { if (s.out > 0 && s.sk > 0) { s.out--; s.sk--; out('EVT,PAY,' + s.sk); }
         if (s.out <= 0 || s.sk <= 0) { clearInterval(t); s.st = s.cr ? 'READY' : 'IDLE'; out('EVT,OUTEND,' + s.sk); } }, 1000);
