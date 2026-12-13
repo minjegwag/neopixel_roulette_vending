@@ -48,8 +48,6 @@ const bool HAS_RELAY = true;  // 부품 유무 플래그
 const unsigned long RELAY_HOLD_MS = 3000;  // 릴레이 바꾼 뒤 최소 유지 (접점 보호)
 const bool HAS_MOTOR = true;
 const bool FREE_PLAY = false;  // true = 동전 없이 시험
-const bool HAS_STOCK_LED = false;  // 재고 LED 는 뺌 (D7 = AIN2)
-const int STOCK_LED = 7;
 const int DIR_LEDS[4] = {8, 9, 10,  // 위 오른쪽 아래 왼쪽 (시계방향)
                          11};
 const int STOCK_FULL = 12;  // 리필 개수
@@ -414,13 +412,6 @@ void draw_dirs(byte mask) {  // 비트 0~3 = 위 오른쪽 아래 왼쪽, LOW = 
 
 int pix_dir(int p) {
   return ((p + 2) % LED_COUNT) / 4;
-}
-
-void draw_stock() {
-  if (!HAS_STOCK_LED)
-    return;
-  bool on = stock >= PAYOUT || (millis() / 250) % 2;
-  digitalWrite(STOCK_LED, on ? LOW : HIGH);
 }
 
 // ── 7. 난이도 다이얼 : 가변저항 4구간 -> 1~4단계 (경계 ±20 여유) ──
@@ -1114,8 +1105,6 @@ void setup() {
   pinMode(TRIG_PIN, OUTPUT);
   pinMode(ECHO_PIN, INPUT);
   pinMode(BUZZER_PIN, OUTPUT);
-  if (HAS_STOCK_LED)
-    pinMode(STOCK_LED, OUTPUT);
   for (int i = 0; i < 4; i++) {
     pinMode(DIR_LEDS[i], OUTPUT);
     digitalWrite(DIR_LEDS[i], HIGH);
@@ -1146,7 +1135,6 @@ void setup() {
   PCMSK2 |= (1 << PCINT20);
   PCIFR = (1 << PCIF2);
   PCICR |= (1 << PCIE2);
-  draw_stock();
   dht.begin();
 
   ring.begin();
@@ -1187,7 +1175,6 @@ void loop() {
       mel = NULL;
       noTone(BUZZER_PIN);
     }
-    draw_stock();
     return;
   }
   // 릴레이는 PC 영업 명령으로만
@@ -1256,7 +1243,6 @@ void loop() {
     if (st == IDLE)
       go(READY);
   }
-  draw_stock();
   // SW1 = 버튼 또는 PC START
   bool sw1 = sw1_pressed() || ser_sw1;
   ser_sw1 = false;
