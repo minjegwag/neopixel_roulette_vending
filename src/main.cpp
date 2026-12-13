@@ -37,7 +37,6 @@ const int EMPTY_N = STOCK_FULL + 3;
 const bool INIT_ON_BOOT = true;
 const int WITHDRAW_MAX = STOCK_FULL;
 const bool DEBUG_LOG = false;
-const int CREDIT_MAX = 9;
 
 const int LED_COUNT = 16;
 
@@ -1109,7 +1108,7 @@ void loop() {
   bool m_person = near || (near_t && now - near_t < 3000);
   bool m_pot = (long)(pot_move_until - now) > 0;
   bool m_state = st == IDLE || st == READY;
-  bool m_open = shop_on && (open_state || !HAS_RELAY) && credits < CREDIT_MAX;
+  bool m_open = shop_on && (open_state || !HAS_RELAY) && credits == 0;
   bool m_want = m_person && !m_pot && m_state && m_open;
   static bool m_last = false;
   if (m_want != m_last) {
@@ -1119,7 +1118,7 @@ void loop() {
       if (!m_person) Serial.print(F(" no person"));
       if (m_pot) Serial.print(F(" pot"));
       if (!m_state) Serial.print(F(" spinning"));
-      if (!m_open) Serial.print(F(" credits/closed"));
+      if (!m_open) Serial.print(F(" coin in/closed"));
     }
     Serial.print(F("  dist="));
     Serial.println(dist, 1);
