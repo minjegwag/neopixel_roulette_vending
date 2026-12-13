@@ -187,7 +187,7 @@ function onEvent(k, a) {
     say((w ? '당첨! 200원 배출' : '꽝') + ' (멈춘 칸 ' + a[1] + ')', w ? 'ev' : 'err');
   }
   else if (k === 'PAY') { stat.out++; say('100원 배출 → 재고 ' + a[0]); }
-  else if (k === 'EMPTY') say('재고 부족 (' + a[0] + '개) → 시작 거부, 리필 필요', 'err');
+  else if (k === 'EMPTY') say('재고 부족 (' + a[0] + '개) → 이번 판은 꽝 고정, 리필 필요', 'err');
   else if (k === 'FILL') say('리필 완료 → 재고 ' + a[0]);
   else if (k === 'OUTEND') say('인출 끝 → 재고 ' + a[0]);
   else if (k === 'NEAR') { stat.near++; say('손님 접근 (' + a[0] + 'cm)'); }
@@ -269,7 +269,7 @@ function simLink() {
   const s = { st: 'IDLE', cr: 0, sk: 12, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
   const out = body => setTimeout(() => onLine('$' + body + '*' + cs(body)), 20);
   const sta = () => out(['STA', s.st, s.cr, s.sk, s.lv, s.tg, (40 + Math.random() * 30).toFixed(1), '23.4', '41.0',
-    600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop && s.sk >= 2 ? 150 : 0) : 0, s.shop && s.sk >= 2 ? 1 : 0, s.shop].join(','));
+    600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop ? 150 : 0) : 0, s.shop, s.shop].join(','));
   const restream = () => { clearInterval(s.timer); if (s.stream) s.timer = setInterval(sta, s.stream); };
   restream(); setTimeout(() => out('EVT,NEAR,42.0'), 800);
   return { write: async str => {
@@ -287,11 +287,12 @@ function simLink() {
     if (k === 'START') {
       if (s.st === 'SPIN') { s.st = 'SLOW'; out('ACK,START'); return; }
       if (s.st !== 'READY') return out('NAK,START,BUSY');
-      if (s.sk < 2) { out('ACK,START'); return out('EVT,EMPTY,' + s.sk); }
-      s.cr--; s.st = 'SPIN'; out('ACK,START'); out('EVT,GAME,' + s.lv + ',' + 'URDL'[Math.random() * 4 | 0]);
+      const rig = s.sk < 2;                                      // 재고 부족 = 반드시 꽝
+      s.cr--; s.st = 'SPIN'; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
+      out('EVT,GAME,' + s.lv + ',' + 'URDL'[Math.random() * 4 | 0]);
       setTimeout(() => { if (s.st === 'SPIN') s.st = 'SLOW'; }, 4000);
       const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
-        setTimeout(() => { const w = Math.random() < 0.35; s.st = 'RESULT';
+        setTimeout(() => { const w = !rig && Math.random() < 0.35; s.st = 'RESULT';
           out('EVT,RESULT,' + (w ? 'WIN,0' : 'LOSE,' + (1 + Math.random() * 15 | 0)));
           if (w) { [1, 2].forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
