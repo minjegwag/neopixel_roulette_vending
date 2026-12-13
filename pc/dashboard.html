@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<!-- NeoPixel 룰렛 자판기 PC 프로그램 (Web Serial). Chrome/Edge 로 열고 [연결] -> COM 포트. 프로토콜 docs/protocol.md -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>룰렛 자판기 대시보드</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#16181d;--mute:#6b7280;--line:#e3e6eb;--acc:#2563eb;--ok:#15803d;--bad:#b91c1c;--gold:#d99a00}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--ink:#e8eaee;--mute:#9aa1ad;--line:#2a2f38;--acc:#60a5fa;--ok:#4ade80;--bad:#f87171;--gold:#fbbf24}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,-apple-system,"Malgun Gothic",sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font-size:16px;margin:0 12px 0 0}
+.pill{padding:2px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mute);font-size:12px}
+.pill.on{color:var(--ok);border-color:var(--ok)}.pill.off{color:var(--bad);border-color:var(--bad)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;padding:12px 16px;max-width:1200px;margin:auto}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px}
+section h2{font-size:13px;margin:0 0 8px;color:var(--mute);font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.kv{border:1px solid var(--line);border-radius:8px;padding:6px 8px}
+.kv small{display:block;color:var(--mute);font-size:11px}.kv b{font-size:18px;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--acc)}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}
+.row>span.lab{min-width:56px;color:var(--mute)}
+input[type=number]{width:60px}
+.log{height:220px;overflow:auto;font:12px/1.4 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px;white-space:pre-wrap;word-break:break-all}
+.tx{color:var(--acc)}.rx{color:var(--ink)}.dbg{color:var(--mute)}.err{color:var(--bad)}.ev{color:var(--ok)}
+.state{font-size:22px;font-weight:700}.hint{color:var(--mute);font-size:12px;margin-left:8px}
+.win{color:var(--ok);font-weight:700}.lose{color:var(--bad);font-weight:700}
+.top{display:flex;gap:12px;align-items:center}
+#ring{flex:none}
+.full{grid-column:1/-1}
+</style>
+</head>
+<body>
+<header>
+  <h1>NeoPixel 룰렛 자판기</h1>
+  <button class="pri" id="bConn">연결</button>
+  <button id="bSim" title="보드 없이 화면 시험">시뮬레이터</button>
+  <span class="pill" id="pLink">끊김</span>
+  <span class="pill" id="pErr">수신 오류 0</span>
+  <span class="pill">9600 8N1</span>
+</header>
+<main>
+  <section>
+    <h2>상태</h2>
+    <div class="top">
+      <svg id="ring" width="120" height="120" viewBox="-60 -60 120 120"></svg>
+      <div>
+        <div><span class="state" id="vState">-</span><span id="vResult"></span></div>
+        <div class="hint" id="vHint" style="margin:0"></div>
+      </div>
+    </div>
+    <div class="grid" style="margin-top:10px">
+      <div class="kv"><small>크레딧</small><b id="vCred">-</b></div>
+      <div class="kv"><small>재고 (100원)</small><b id="vStock">-</b></div>
+      <div class="kv"><small>난이도</small><b id="vLevel">-</b></div>
+      <div class="kv"><small>손님 거리 cm</small><b id="vDist">-</b></div>
+      <div class="kv"><small>온도 ℃</small><b id="vTemp">-</b></div>
+      <div class="kv"><small>습도 %</small><b id="vRh">-</b></div>
+      <div class="kv"><small>CDS (동전)</small><b id="vCds">-</b></div>
+      <div class="kv"><small>다이얼</small><b id="vPot">-</b></div>
+      <div class="kv"><small>투입 모터 PWM</small><b id="vMot">-</b></div>
+      <div class="kv"><small>릴레이 (영업)</small><b id="vRelay">-</b></div>
+      <div class="kv"><small>도착 방향</small><b id="vTarget">-</b></div>
+      <div class="kv"><small>마지막 수신</small><b id="vAge">-</b></div>
+    </div>
+  </section>
+  <section>
+    <h2>원격 조작</h2>
+    <div class="row"><span class="lab">게임</span>
+      동전 <input type="number" id="nCoin" min="1" max="9" value="1"><button id="bCoin">넣기</button>
+      <button class="pri" data-c="START" title="SW1 한 번 누른 것과 같음">START / 정지</button></div>
+    <div class="row"><span class="lab">인출</span>
+      <input type="number" id="nOut" min="1" max="12" value="12">개 <button id="bOut">배출</button><button data-c="STOP">멈춤</button></div>
+    <div class="row"><span class="lab">난이도</span>
+      <select id="sLevel"><option value="0">다이얼 자동</option><option value="1">1 (쉬움)</option><option value="2">2</option><option value="3">3</option><option value="4">4 (어려움)</option></select><button id="bLevel">적용</button></div>
+    <div class="row"><span class="lab">영업</span>
+      <button id="bOpen">영업 시작</button><button id="bClose">영업 종료</button></div>
+    <div class="row"><span class="lab">통신</span>
+      <button data-c="PING">PING</button><button data-c="GET">상태 요청</button>
+      주기 <select id="sStream"><option value="0">끔</option><option value="500">0.5초</option><option value="1000" selected>1초</option><option value="2000">2초</option></select><button id="bStream">적용</button></div>
+    <div class="row"><span class="lab">직접</span>
+      <input id="raw" placeholder="예: COIN,2" style="flex:1;min-width:120px"><button id="bRaw">보내기</button></div>
+    <div class="row"><label><input type="checkbox" id="badCs"> 체크섬 일부러 틀리게 (오류 처리 시연)</label></div>
+  </section>
+  <section>
+    <h2>오늘 기록</h2>
+    <div class="grid">
+      <div class="kv"><small>게임</small><b id="sGame">0</b></div>
+      <div class="kv"><small>당첨</small><b id="sWin">0</b></div>
+      <div class="kv"><small>당첨률</small><b id="sRate">-</b></div>
+      <div class="kv"><small>들어온 동전</small><b id="sIn">0</b></div>
+      <div class="kv"><small>나간 동전</small><b id="sOut">0</b></div>
+      <div class="kv"><small>손님 방문</small><b id="sNear">0</b></div>
+    </div>
+    <h2 style="margin-top:12px">이벤트</h2>
+    <div class="log" id="evLog" style="height:170px"></div>
+  </section>
+  <section class="full">
+    <h2>통신 로그</h2>
+    <div class="row"><label><input type="checkbox" id="showSta"> STA 표시</label><label><input type="checkbox" id="showDbg" checked> 디버그 로그 표시</label><button id="bClr">지우기</button><button id="bSave">로그 저장</button></div>
+    <div class="log" id="log"></div>
+  </section>
+</main>
+<script>
+// ===== 1. 프로토콜 : $TYPE,f1,f2*CS\n   CS = '$' 와 '*' 사이 바이트 XOR, 16진 2자리 =====
+const $ = id => document.getElementById(id);
+const cs = s => { let x = 0; for (const ch of s) x ^= ch.charCodeAt(0) & 0xFF; return x.toString(16).toUpperCase().padStart(2, '0'); };
+const frame = body => '$' + body + '*' + ($('badCs').checked ? (cs(body) === '00' ? '01' : '00') : cs(body)) + '\n';
+// 받은 한 줄 -> {type, f[]} 또는 {err: FMT/CS}
+function parse(line) {
+  const m = /^\$([^*]+)\*([0-9A-Fa-f]{2})$/.exec(line);
+  if (!m) return { err: 'FMT' };
+  if (cs(m[1]) !== m[2].toUpperCase()) return { err: 'CS' };
+  const f = m[1].split(','); return { type: f[0], f: f.slice(1) };
+}
+
+// ===== 2. 화면 로그 =====
+let errN = 0, lastRx = 0, logText = [];
+const now = () => new Date().toLocaleTimeString();
+function log(cls, text) {
+  logText.push(now() + '  ' + text); if (logText.length > 5000) logText.shift();
+  if (cls === 'sta' && !$('showSta').checked) return;
+  if (cls === 'dbg' && !$('showDbg').checked) return;
+  const el = $('log'), d = document.createElement('div');
+  d.className = cls === 'sta' ? 'rx' : cls; d.textContent = now() + '  ' + text;
+  el.appendChild(d); if (el.childNodes.length > 400) el.removeChild(el.firstChild); el.scrollTop = el.scrollHeight;
+}
+function ev(text, cls) {
+  const el = $('evLog'), d = document.createElement('div');
+  d.className = cls || 'ev'; d.textContent = now() + '  ' + text;
+  el.prepend(d); if (el.childNodes.length > 200) el.removeChild(el.lastChild);
+}
+function bumpErr(why) { errN++; $('pErr').textContent = '수신 오류 ' + errN; log('err', '수신 오류: ' + why); }
+
+// ===== 3. 명령 보내기 : ACK/NAK 를 1초 기다리고 없으면 1번 재전송 =====
+let pending = null;
+async function send(body, retry = true) {
+  if (!link) { log('err', '연결 안 됨'); return; }
+  const f = frame(body), cmd = body.split(',')[0];
+  await link.write(f); log('tx', '→ ' + f.trim());
+  if (pending) clearTimeout(pending.t);
+  pending = { cmd, t: setTimeout(() => {
+    pending = null;
+    if (retry) { log('err', cmd + ' 응답 없음 → 재전송'); send(body, false); }
+    else ev(cmd + ' 응답 없음', 'err');
+  }, 1000) };
+}
+function settle(cmd) { if (pending && (pending.cmd === cmd || cmd === '?')) { clearTimeout(pending.t); pending = null; } }
+
+// ===== 4. 받은 줄 처리 : '$' 없는 줄 = 보드 디버그 로그, 체크섬 틀리면 버리고 오류 수만 센다 =====
+const DIR = { U: '위 ↑', R: '오른쪽 →', D: '아래 ↓', L: '왼쪽 ←' };
+const DIR_PIX = { U: 0, R: 4, D: 8, L: 12 };
+const STATE_KO = { INIT: '초기화', IDLE: '대기', READY: '준비 (START 대기)', SPIN: '회전', SLOW: '감속', RESULT: '결과', OUT: '인출 중' };
+const HINT = { INIT: '통 비우는 중 / 비운 뒤 동전 12개 넣고 START', IDLE: '동전을 넣으면 시작', READY: 'START 로 출발', SPIN: 'START 로 감속', OUT: '멈춤으로 중단' };
+const NAK_KO = { CS: '체크섬', FMT: '형식', LONG: '너무 긴 줄', CMD: '모르는 명령', ARG: '인자 오류', BUSY: '지금 못 함' };
+const MOOD_KO = { COLD: '추움 (파랑·하늘)', MILD: '보통 (빨강·파랑)', HOT: '더움 (주황·빨강)', HUMID: '습함 (청록)' };
+const stat = { game: 0, win: 0, in: 0, out: 0, near: 0 };
+let target = null, stopPos = null, shop = '1';
+
+function onLine(line) {
+  line = line.replace(/\r$/, ''); if (!line) return;
+  lastRx = Date.now();
+  if (line[0] !== '$') { log('dbg', line); return; }
+  const p = parse(line);
+  if (p.err) { bumpErr(p.err + ' : ' + line); return; }
+  if (p.type === 'STA') { log('sta', '← ' + line); showSta(p.f); settle('GET'); return; }
+  log('rx', '← ' + line);
+  if (p.type === 'ACK') settle(p.f[0]);
+  else if (p.type === 'NAK') { settle(p.f[0]); ev('거절: ' + p.f[0] + ' (' + (NAK_KO[p.f[1]] || p.f[1]) + ')', 'err'); }
+  else if (p.type === 'EVT') onEvent(p.f[0], p.f.slice(1));
+  else bumpErr('모르는 TYPE ' + p.type);
+}
+// EVT 이벤트 -> 이벤트 창 문구 + 오늘 기록
+function onEvent(k, a) {
+  const say = (t, c) => ev(t, c);
+  if (k === 'COIN') { stat.in += +a[0]; say('동전 ' + a[0] + '개 투입 → 크레딧 ' + a[1]); }
+  else if (k === 'GAME') { stat.game++; stopPos = null; say('룰렛 출발 (난이도 ' + a[0] + ', 출발 ' + (DIR[a[1]] || a[1]) + ')'); }
+  else if (k === 'RESULT') {
+    const w = a[0] === 'WIN'; if (w) stat.win++; stopPos = +a[1];
+    $('vResult').textContent = w ? '  당첨!' : '  꽝'; $('vResult').className = w ? 'win' : 'lose';
+    say((w ? '당첨! 200원 배출' : '꽝') + ' (멈춘 칸 ' + a[1] + ')', w ? 'ev' : 'err');
+  }
+  else if (k === 'PAY') { stat.out++; say('100원 배출 → 재고 ' + a[0]); }
+  else if (k === 'EMPTY') say('재고 부족 (' + a[0] + '개) → 이번 판은 꽝 고정, 리필 필요', 'err');
+  else if (k === 'FILL') say('리필 완료 → 재고 ' + a[0]);
+  else if (k === 'OUTEND') say('인출 끝 → 재고 ' + a[0]);
+  else if (k === 'NEAR') { stat.near++; say('손님 접근 (' + a[0] + 'cm) · 링 배경 ' + (MOOD_KO[a[1]] || a[1] || '')); }
+  else if (k === 'GONE') say('손님 떠남', 'dbg');
+  else if (k === 'TIMEOUT') say('손님이 떠나고 30초 → 크레딧 ' + a[0] + '개 비우고 대기 화면으로', 'err');
+  else if (k === 'DAMP') say('결로 경고! 습도 ' + a[0] + '%', 'err');
+  else if (k === 'DRY') say('결로 해제 (습도 ' + a[0] + '%)');
+  else if (k === 'OPEN') say('영업 시작 (릴레이 ON)');
+  else if (k === 'CLOSE') say('영업 종료 (릴레이 OFF)', 'err');
+  else if (k === 'LEVEL') say('난이도 ' + a[0] + '단계');
+  else say(k + ' ' + a.join(', '));
+  showStats(); drawRing();
+}
+// STA 13필드 -> 상태 카드
+function showSta(f) {
+  if (f.length < 13) { bumpErr('STA 필드 수 ' + f.length); return; }
+  const [st, cr, sk, lv, tg, di, te, rh, cd, po, mo, rl, sh] = f;
+  $('vState').textContent = STATE_KO[st] || st; $('vHint').textContent = HINT[st] || '';
+  if (st !== 'RESULT') $('vResult').textContent = '';
+  $('vCred').textContent = cr; $('vStock').textContent = sk; $('vLevel').textContent = lv + '단계';
+  $('vTarget').textContent = DIR[tg] || tg; $('vDist').textContent = di === '-1' ? '없음' : di;
+  $('vTemp').textContent = te === 'NA' ? '읽기 실패' : te; $('vRh').textContent = rh === 'NA' ? '읽기 실패' : rh;
+  $('vCds').textContent = cd; $('vPot').textContent = po;
+  $('vMot').textContent = +mo < 0 ? mo + ' (역)' : mo;
+  $('vRelay').textContent = (rl === '1' ? 'ON' : 'OFF') + (sh === '0' ? ' · PC 종료' : '');
+  target = DIR_PIX[tg]; shop = sh; drawRing();
+}
+function showStats() {
+  $('sGame').textContent = stat.game; $('sWin').textContent = stat.win; $('sIn').textContent = stat.in;
+  $('sOut').textContent = stat.out; $('sNear').textContent = stat.near;
+  $('sRate').textContent = stat.game ? Math.round(stat.win * 100 / stat.game) + '%' : '-';
+}
+// 링 미니맵 : 위가 0번 시계방향, 금색 = 도착 칸, 테두리 = 마지막에 멈춘 칸
+function drawRing() {
+  let s = '';
+  for (let i = 0; i < 16; i++) {
+    const a = i * Math.PI / 8, x = 45 * Math.sin(a), y = -45 * Math.cos(a);
+    const fill = i === target ? 'var(--gold)' : (i % 2 ? '#c0263a' : '#2563eb');
+    const ring = i === stopPos ? ' stroke="var(--ink)" stroke-width="3"' : '';
+    s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i === target ? 8 : 6}" fill="${fill}"${ring}/>`;
+  }
+  $('ring').innerHTML = s;
+}
+drawRing();
+// 3초 넘게 아무 줄도 안 오면 '응답 없음'
+setInterval(() => {
+  const age = lastRx ? (Date.now() - lastRx) / 1000 : null;
+  $('vAge').textContent = age === null ? '-' : age.toFixed(1) + 's';
+  const ok = link && age !== null && age < 3;
+  $('pLink').textContent = link ? (ok ? '연결됨' : '응답 없음') : '끊김';
+  $('pLink').className = 'pill ' + (ok ? 'on' : 'off');
+}, 300);
+
+// ===== 5. 연결 : Web Serial 9600 8N1 (포트를 열면 UNO 가 리셋됨) =====
+let link = null;
+async function connectSerial() {
+  if (!('serial' in navigator)) { alert('Chrome 또는 Edge 로 열어 주세요 (Web Serial 필요).'); return; }
+  const port = await navigator.serial.requestPort();
+  await port.open({ baudRate: 9600, dataBits: 8, parity: 'none', stopBits: 1 });
+  const enc = new TextEncoder(), writer = port.writable.getWriter();
+  const reader = port.readable.pipeThrough(new TextDecoderStream()).getReader();
+  link = { write: s => writer.write(enc.encode(s)),
+           close: async () => { try { await reader.cancel(); } catch (e) {} writer.releaseLock(); try { await port.close(); } catch (e) {} } };
+  $('bConn').textContent = '연결 끊기';
+  log('dbg', '포트 열림 (보드가 리셋됨 → 2.5초 뒤 PING)');
+  setTimeout(() => link && send('PING'), 2500);
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += value; let i;
+      while ((i = buf.indexOf('\n')) >= 0) { onLine(buf.slice(0, i)); buf = buf.slice(i + 1); }
+      if (buf.length > 256) { bumpErr('줄 끝 없음'); buf = ''; }
+    }
+  } catch (e) { log('err', '읽기 중단: ' + e.message); }
+  link = null; $('bConn').textContent = '연결';
+}
+
+// ===== 6. 시뮬레이터 : 보드 없이 화면·오류 처리 시험 (펌웨어와 같은 응답) =====
+function simLink() {
+  const s = { st: 'IDLE', cr: 0, sk: 12, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
+  const out = body => setTimeout(() => onLine('$' + body + '*' + cs(body)), 20);
+  const sta = () => out(['STA', s.st, s.cr, s.sk, s.lv, s.tg, (40 + Math.random() * 30).toFixed(1), '23.4', '41.0',
+    600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop ? 150 : 0) : 0, s.shop, s.shop].join(','));
+  const restream = () => { clearInterval(s.timer); if (s.stream) s.timer = setInterval(sta, s.stream); };
+  restream(); setTimeout(() => out('EVT,NEAR,42.0,MILD'), 800);
+  return { write: async str => {
+    const p = parse(str.trim());
+    if (p.err) return out('NAK,?,' + p.err);
+    const k = p.type, a = p.f[0];
+    if (p.f.length > 1 || (a !== undefined && !/^\d+$/.test(a))) return out('NAK,' + k + ',ARG');
+    const n = a === undefined ? null : Number(a), idle = s.st === 'IDLE' || s.st === 'READY';
+    if (k === 'PING') return out('ACK,PING,' + ((Date.now() - s.t0) / 1000 | 0));
+    if (k === 'GET') return sta();
+    if (k === 'STREAM') { if (!(n === 0 || (n >= 200 && n <= 5000))) return out('NAK,STREAM,ARG'); s.stream = n; restream(); return out('ACK,STREAM,' + n); }
+    if (k === 'COIN') { const c = n ?? 1; if (!(c >= 1 && c <= 9)) return out('NAK,COIN,ARG'); s.cr += c; s.sk += c; out('ACK,COIN,' + s.cr); out('EVT,COIN,' + c + ',' + s.cr); if (s.st === 'IDLE') s.st = 'READY'; return; }
+    if (k === 'LEVEL') { if (n === null || n > 4) return out('NAK,LEVEL,ARG'); if (!idle) return out('NAK,LEVEL,BUSY'); if (n) { s.lv = n; out('EVT,LEVEL,' + n); } return out('ACK,LEVEL,' + n); }
+    if (k === 'SHOP') { if (n !== 0 && n !== 1) return out('NAK,SHOP,ARG'); s.shop = n; out('ACK,SHOP,' + n); return out(n ? 'EVT,OPEN' : 'EVT,CLOSE'); }
+    if (k === 'START') {
+      if (s.st === 'SPIN') { s.st = 'SLOW'; out('ACK,START'); return; }
+      if (s.st !== 'READY') return out('NAK,START,BUSY');
+      const rig = s.sk < 2;
+      s.cr--; s.st = 'SPIN'; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
+      out('EVT,GAME,' + s.lv + ',' + 'URDL'[Math.random() * 4 | 0]);
+      setTimeout(() => { if (s.st === 'SPIN') s.st = 'SLOW'; }, 4000);
+      const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
+        setTimeout(() => { const w = !rig && Math.random() < 0.35; s.st = 'RESULT';
+          out('EVT,RESULT,' + (w ? 'WIN,0' : 'LOSE,' + (1 + Math.random() * 15 | 0)));
+          if (w) { [1, 2].forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
+          setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
+      return;
+    }
+    if (k === 'OUT') { const c = n ?? 12; if (!(c >= 1 && c <= 12)) return out('NAK,OUT,ARG'); if (!idle || !s.sk) return out('NAK,OUT,BUSY');
+      s.st = 'OUT'; s.out = c; out('ACK,OUT,' + c);
+      const t = setInterval(() => { if (s.out > 0 && s.sk > 0) { s.out--; s.sk--; out('EVT,PAY,' + s.sk); }
+        if (s.out <= 0 || s.sk <= 0) { clearInterval(t); s.st = s.cr ? 'READY' : 'IDLE'; out('EVT,OUTEND,' + s.sk); } }, 1000);
+      return; }
+    if (k === 'STOP') { if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
+    out('NAK,' + k + ',CMD');
+  }, close: async () => clearInterval(s.timer) };
+}
+
+// ===== 7. 버튼 -> 명령 =====
+$('bConn').onclick = async () => { if (link) { await link.close(); link = null; $('bConn').textContent = '연결'; return; } try { await connectSerial(); } catch (e) { log('err', e.message); } };
+$('bSim').onclick = async () => { if (link) await link.close(); link = simLink(); $('bConn').textContent = '연결 끊기'; log('dbg', '시뮬레이터 연결'); };
+document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => send(b.dataset.c));
+$('bCoin').onclick = () => send('COIN,' + $('nCoin').value);
+$('bOut').onclick = () => send('OUT,' + $('nOut').value);
+$('bLevel').onclick = () => send('LEVEL,' + $('sLevel').value);
+$('bOpen').onclick = () => send('SHOP,1');
+$('bClose').onclick = () => send('SHOP,0');
+$('bStream').onclick = () => send('STREAM,' + $('sStream').value);
+$('bRaw').onclick = () => { const v = $('raw').value.trim().toUpperCase(); if (v) send(v); };
+$('raw').onkeydown = e => { if (e.key === 'Enter') $('bRaw').click(); };
+$('bClr').onclick = () => { $('log').textContent = ''; };
+$('bSave').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([logText.join('\n')], { type: 'text/plain' }));
+  a.download = 'roulette_log_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt'; a.click();
+};
+</script>
+</body>
+</html>
