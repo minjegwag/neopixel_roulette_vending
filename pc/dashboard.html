@@ -151,6 +151,7 @@ const DIR_PIX = { U: 0, R: 4, D: 8, L: 12 };
 const STATE_KO = { INIT: '초기화', IDLE: '대기', READY: '준비 (START 대기)', SPIN: '회전', SLOW: '감속', RESULT: '결과', OUT: '인출 중' };
 const HINT = { INIT: '통 비우는 중 / 비운 뒤 동전 12개 넣고 START', IDLE: '동전을 넣으면 시작', READY: 'START 로 출발', SPIN: 'START 로 감속', OUT: '멈춤으로 중단' };
 const NAK_KO = { CS: '체크섬', FMT: '형식', LONG: '너무 긴 줄', CMD: '모르는 명령', ARG: '인자 오류', BUSY: '지금 못 함' };
+const MOOD_KO = { COLD: '추운 날', MILD: '보통 날', HOT: '더운 날', HUMID: '습한 날' };
 const stat = { game: 0, win: 0, in: 0, out: 0, near: 0 };
 let target = null, stopPos = null, shop = '1';
 
@@ -180,7 +181,7 @@ function onEvent(k, a) {
   else if (k === 'EMPTY') say('재고 부족 (' + a[0] + '개) → 이번 판은 꽝 고정, 리필 필요', 'err');
   else if (k === 'FILL') say('리필 완료 → 재고 ' + a[0]);
   else if (k === 'OUTEND') say('인출 끝 → 재고 ' + a[0]);
-  else if (k === 'NEAR') { stat.near++; say('손님 접근 (' + a[0] + 'cm)'); }
+  else if (k === 'NEAR') { stat.near++; say('손님 접근 (' + a[0] + 'cm) · ' + (MOOD_KO[a[1]] || a[1] || '') + ' 인사'); }
   else if (k === 'GONE') say('손님 떠남', 'dbg');
   else if (k === 'DAMP') say('결로 경고! 습도 ' + a[0] + '%', 'err');
   else if (k === 'DRY') say('결로 해제 (습도 ' + a[0] + '%)');
@@ -257,7 +258,7 @@ function simLink() {
   const sta = () => out(['STA', s.st, s.cr, s.sk, s.lv, s.tg, (40 + Math.random() * 30).toFixed(1), '23.4', '41.0',
     600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop ? 150 : 0) : 0, s.shop, s.shop].join(','));
   const restream = () => { clearInterval(s.timer); if (s.stream) s.timer = setInterval(sta, s.stream); };
-  restream(); setTimeout(() => out('EVT,NEAR,42.0'), 800);
+  restream(); setTimeout(() => out('EVT,NEAR,42.0,MILD'), 800);
   return { write: async str => {
     const p = parse(str.trim());
     if (p.err) return out('NAK,?,' + p.err);

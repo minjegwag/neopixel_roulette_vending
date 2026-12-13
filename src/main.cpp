@@ -101,6 +101,7 @@ void evt_begin(const __FlashStringHelper* name) {
 
 const int COIN_DROP = 60;
 const float NEAR_CM = 60.0;
+const float COLD_C = 18.0, HOT_C = 26.0;
 const unsigned int START_MS = 180;
 const unsigned int STOP_MS = 450;
 
@@ -187,6 +188,9 @@ const Note MEL_ERR[] PROGMEM = {{220, 150}, {0, 60}, {220, 300}};
 const Note MEL_FILL[] PROGMEM = {{1047, 80}, {1319, 80}, {1568, 80}, {2093, 200}};
 const Note MEL_LOSE[] PROGMEM = {{392, 240}, {370, 240}, {349, 240}, {330, 600}};
 const Note MEL_DAMP[] PROGMEM = {{1760, 80}, {0, 80}, {1760, 80}, {0, 80}, {1760, 80}};
+const Note MEL_HI_COLD[] PROGMEM = {{523, 180}, {659, 180}, {784, 360}};
+const Note MEL_HI_HOT[] PROGMEM = {{1047, 60}, {1319, 60}, {1568, 60}, {2093, 60}, {1568, 60}, {2093, 160}};
+const Note MEL_HI_HUMID[] PROGMEM = {{2093, 60}, {0, 60}, {1568, 60}, {0, 60}, {1175, 140}};
 
 const bool HAS_CAROL = true;
 const int CAROL_SONG = 1;
@@ -592,6 +596,56 @@ void draw_board(int pos, bool ball) {
     ring.setPixelColor(i, slot_color(i, 8));
   if (ball)
     ring.setPixelColor(pos, ring.Color(40, 40, 40, 200));
+  ring_show();
+}
+
+enum Mood { COLD, MILD, HOT, HUMID };
+Mood mood = MILD;
+const unsigned int GREET_MS[4] = {120, 80, 45, 100};
+
+Mood pick_mood() {
+  if (damp)
+    return HUMID;
+  if (isnan(temp_c))
+    return MILD;
+  if (temp_c < COLD_C)
+    return COLD;
+  if (temp_c >= HOT_C)
+    return HOT;
+  return MILD;
+}
+
+const __FlashStringHelper* mood_name(Mood m) {
+  switch (m) {
+  case COLD: return F("COLD");
+  case HOT: return F("HOT");
+  case HUMID: return F("HUMID");
+  default: return F("MILD");
+  }
+}
+
+uint32_t greet_color(Mood m) {
+  switch (m) {
+  case COLD: return ring.Color(0, 60, 255, 40);
+  case HOT: return ring.Color(255, 90, 0, 20);
+  case HUMID: return ring.Color(0, 180, 200, 40);
+  default: return ring.Color(40, 40, 40, 200);
+  }
+}
+
+void play_greet(Mood m) {
+  switch (m) {
+  case COLD: PLAY(MEL_HI_COLD); break;
+  case HOT: PLAY(MEL_HI_HOT); break;
+  case HUMID: PLAY(MEL_HI_HUMID); break;
+  default: PLAY(MEL_HELLO); break;
+  }
+}
+
+void draw_greet(unsigned long now) {
+  for (int i = 0; i < LED_COUNT; i++)
+    ring.setPixelColor(i, slot_color(i, 8));
+  ring.setPixelColor((now / GREET_MS[mood]) % LED_COUNT, greet_color(mood));
   ring_show();
 }
 
@@ -1122,13 +1176,23 @@ void loop() {
     sonar_t = now;
     dist = read_distance();
     bool n = dist > 0 && dist < NEAR_CM;
-    if (n && !near && st == IDLE)
-      PLAY(MEL_HELLO);
+    if (n && !near) {
+      mood = pick_mood();
+      if (st == IDLE)
+        play_greet(mood);
+    }
     if (n != near) {
       Serial.print(n ? F("[NEAR] dist=") : F("[GONE] dist="));
-      Serial.println(dist, 1);
+      Serial.print(dist, 1);
+      if (n) {
+        Serial.print(F(" mood="));
+        Serial.print(mood_name(mood));
+      }
+      Serial.println();
       evt_begin(n ? F("NEAR") : F("GONE"));
       pkt_addf(dist);
+      if (n)
+        pkt_add(mood_name(mood));
       pkt_end();
     }
     near = n;
@@ -1152,7 +1216,7 @@ void loop() {
         }
         ring_show();
       } else if (near) {
-        draw_board((now / 80) % LED_COUNT, true);
+        draw_greet(now);
       } else {
         int b = (now / 8) % 512;
         if (b > 255)
