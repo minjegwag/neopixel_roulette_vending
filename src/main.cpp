@@ -857,6 +857,10 @@ unsigned int stream_ms = 1000;  // STA 자동 전송 주기 (0 = 끔)
 unsigned long sta_t = 0;
 int coin_add = 0;  // PC COIN·시리얼 coin 으로 넣은 동전 (loop 에서 처리)
 
+bool coin_ok() {  // 크레딧 0 이고 대기(IDLE) 중일 때만 동전 1개를 받는다
+  return init_phase == 0 && st == IDLE && credits == 0 && coin_add == 0;
+}
+
 const char* state_name() {
   if (init_phase == 3)
     return "OUT";
@@ -947,18 +951,16 @@ void run_cmd(unsigned long now) {
     ack(c);
     pkt_int(arg);
     pkt_end();
-  } else if (!strcmp(c, "COIN")) {
-    if (arg == -1)
-      arg = 1;
-    if (arg < 1 || arg > 9) {
+  } else if (!strcmp(c, "COIN")) {  // 동전 1개 = 1판 : 인자 없음(또는 1), 크레딧 있거나 게임 중이면 거절
+    if (arg != -1 && arg != 1) {
       nak(c, "ARG");
       return;
     }
-    if (init_phase) {
+    if (!coin_ok()) {
       nak(c, "BUSY");
       return;
     }
-    coin_add += arg;
+    coin_add = 1;
     ack(c);
     pkt_int(credits + coin_add);
     pkt_end();
@@ -1043,8 +1045,12 @@ void text_cmd(unsigned long now) {
   }
   char cmd = rx_buf[1] ? 0 : rx_buf[0];
   if (cmd == 'c' || is_cmd("coin")) {
-    coin_add++;
-    Serial.println(F("[TEST] coin (serial)"));
+    if (coin_ok()) {
+      coin_add = 1;
+      Serial.println(F("[TEST] coin (serial)"));
+    } else {
+      Serial.println(F("[TEST] coin busy (credit 1 max)"));
+    }
   }
   if ((is_cmd("out") || is_cmd("인출")) && ds == D_IDLE && (st == IDLE || st == READY)) {
     init_phase = 3;
@@ -1229,10 +1235,10 @@ void loop() {
 
   if (coin) {
     away_t = now;
-    int n = max(coin_add, 1);
+    int n = 1;  // 한 번에 1개씩
     coin_add = 0;
     stock_set(stock + n);
-    credits += n;
+    credits = 1;  // 크레딧은 1 을 넘지 않는다 (동전 1개 = 1판)
     PLAY(MEL_COIN);
     coin_fx = true;
     coin_fx_t = now;
