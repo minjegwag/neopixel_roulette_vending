@@ -100,6 +100,7 @@ void evt_begin(const __FlashStringHelper* name) {
 
 const int COIN_DROP = 60;
 const float NEAR_CM = 60.0;
+const unsigned long STAY_MS = 6000;
 const float COLD_C = 18.0, HOT_C = 26.0;
 const unsigned int START_MS = 180;
 const unsigned int STOP_MS = 450;
@@ -1105,7 +1106,7 @@ void loop() {
     return;
   }
   relay_update(shop_on);
-  bool m_person = near || (near_t && now - near_t < 3000);
+  bool m_person = near || (near_t && now - near_t < STAY_MS);
   bool m_pot = (long)(pot_move_until - now) > 0;
   bool m_state = st == IDLE || st == READY;
   bool m_open = shop_on && (open_state || !HAS_RELAY) && credits == 0;
