@@ -48,7 +48,7 @@ bool is_win(int i) {
 }
 
 const bool RING_MIRROR = true;
-const int RING_OFS = -1;
+const int RING_OFS = 1;
 class Ring : public Adafruit_NeoPixel {
 public:
   Ring(uint16_t n, int16_t p, neoPixelType t) : Adafruit_NeoPixel(n, p, t) {}
