@@ -101,6 +101,7 @@ void evt_begin(const __FlashStringHelper* name) {
 const int COIN_DROP = 60;
 const float NEAR_CM = 60.0;
 const unsigned long STAY_MS = 6000;
+const unsigned long AWAY_MS = 30000;
 const float COLD_C = 18.0, HOT_C = 26.0;
 const unsigned int START_MS = 180;
 const unsigned int STOP_MS = 450;
@@ -651,7 +652,7 @@ void draw_greet(unsigned long now) {
 
 enum State { IDLE, READY, SPIN, SLOW, RESULT };
 State st = IDLE;
-unsigned long st_t = 0, frame_t = 0, step_t = 0, sonar_t = 0, near_t = 0;
+unsigned long st_t = 0, frame_t = 0, step_t = 0, sonar_t = 0, near_t = 0, away_t = 0;
 
 const unsigned long COIN_FX_MS = 1400;
 unsigned long coin_fx_t = 0;
@@ -681,6 +682,7 @@ void new_start() {
 void go(State s) {
   st = s;
   st_t = millis();
+  away_t = st_t;
   if (s == READY)
     new_start();
 }
@@ -1138,6 +1140,7 @@ void loop() {
   coin = coin || coin_add > 0;
 
   if (coin) {
+    away_t = now;
     int n = max(coin_add, 1);
     coin_add = 0;
     stock_set(stock + n);
@@ -1197,7 +1200,7 @@ void loop() {
     }
     near = n;
     if (n)
-      near_t = now;
+      near_t = away_t = now;
   }
 
   switch (st) {
@@ -1230,6 +1233,16 @@ void loop() {
     break;
 
   case READY:
+    if (!coin_fx && !near && now - away_t >= AWAY_MS) {
+      Serial.print(F("[TIMEOUT] credits="));
+      Serial.println(credits);
+      evt_begin(F("TIMEOUT"));
+      pkt_add(credits);
+      pkt_end();
+      credits = 0;
+      go(IDLE);
+      break;
+    }
     if (coin_fx) {
       unsigned long t = now - coin_fx_t;
       if (t >= COIN_FX_MS) {

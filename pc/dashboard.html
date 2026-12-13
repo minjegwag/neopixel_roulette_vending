@@ -183,6 +183,7 @@ function onEvent(k, a) {
   else if (k === 'OUTEND') say('인출 끝 → 재고 ' + a[0]);
   else if (k === 'NEAR') { stat.near++; say('손님 접근 (' + a[0] + 'cm) · ' + (MOOD_KO[a[1]] || a[1] || '') + ' 인사'); }
   else if (k === 'GONE') say('손님 떠남', 'dbg');
+  else if (k === 'TIMEOUT') say('손님이 떠나고 30초 → 크레딧 ' + a[0] + '개 비우고 대기 화면으로', 'err');
   else if (k === 'DAMP') say('결로 경고! 습도 ' + a[0] + '%', 'err');
   else if (k === 'DRY') say('결로 해제 (습도 ' + a[0] + '%)');
   else if (k === 'OPEN') say('영업 시작 (릴레이 ON)');
