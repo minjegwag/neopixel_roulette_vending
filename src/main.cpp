@@ -68,8 +68,10 @@ bool is_win(int i) {
 
 // 링 실물 보정 : 코드 칸 번호(위=0, 시계방향) -> 실물 번호
 // 실물이 반시계 번호라 MIRROR, 달린 각도만큼 RING_OFS (금색 칸을 방향 LED 에 맞춤)
-const bool RING_MIRROR = true;
-const int RING_OFS = 1;
+// 2026-12-13 사진: OFS 1 일 때 왼쪽 도착이 시계 6칸 자리(4~5시) -> OFS -5
+// 시리얼 r = 4방향 확인, < > = OFS -1/+1, v = MIRROR 뒤집기 (바로 적용, 맞는 값을 여기 적는다)
+bool RING_MIRROR = true;
+int RING_OFS = -5;
 class Ring : public Adafruit_NeoPixel {
 public:
   Ring(uint16_t n, int16_t p, neoPixelType t) : Adafruit_NeoPixel(n, p, t) {}
@@ -1032,6 +1034,27 @@ void run_cmd(unsigned long now) {
 
 // '$' 없는 줄 = 시리얼 모니터 테스트 명령 (응답 없음)
 // coin 동전, out 인출, p 배출 1, j 흔들기, f/e 재고 가득(5)/0, h/o/x 서보, d 습도+30, s SW1, m 바퀴 2초
+// r 링 방향 확인, < > 링 OFS -1/+1, v 링 MIRROR 뒤집기
+void ring_test() {  // 위·오른쪽·아래·왼쪽 차례로 금색 칸 + 그 방향 LED, 끝에 공이 위에서 시계방향 한 바퀴
+  Serial.print(F("[RING] mirror="));
+  Serial.print(RING_MIRROR);
+  Serial.print(F(" ofs="));
+  Serial.println(RING_OFS);
+  int keep = target_pix;
+  for (int d = 0; d < 4; d++) {
+    target_pix = DIR_PIX[d];
+    draw_dirs(1 << d);
+    draw_board(0, false);
+    delay(1500);
+  }
+  target_pix = keep;
+  draw_dirs(1 << target_dir);
+  for (int i = 0; i < LED_COUNT; i++) {
+    draw_board(i, true);
+    delay(150);
+  }
+}
+
 void text_cmd(unsigned long now) {
   for (char* q = rx_buf; *q; q++)
     if (*q >= 'A' && *q <= 'Z')
@@ -1097,6 +1120,14 @@ void text_cmd(unsigned long now) {
     motor_test_until = now + 2000;
     Serial.println(HAS_MOTOR ? F("[TEST] intake 2s") : F("[TEST] HAS_MOTOR=false"));
   }
+  if (cmd == '<')
+    RING_OFS--;
+  if (cmd == '>')
+    RING_OFS++;
+  if (cmd == 'v')
+    RING_MIRROR = !RING_MIRROR;
+  if (cmd == 'r' || cmd == '<' || cmd == '>' || cmd == 'v')
+    ring_test();
 }
 
 void serial_poll(unsigned long now) {  // loop 맨 앞 : STA 주기 전송 + 한 줄 받으면 처리
