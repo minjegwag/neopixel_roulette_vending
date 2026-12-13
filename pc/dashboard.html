@@ -281,7 +281,7 @@ function simLink() {
     if (k === 'PING') return out('ACK,PING,' + ((Date.now() - s.t0) / 1000 | 0));
     if (k === 'GET') return sta();
     if (k === 'STREAM') { if (!(n === 0 || (n >= 200 && n <= 5000))) return out('NAK,STREAM,ARG'); s.stream = n; restream(); return out('ACK,STREAM,' + n); }
-    if (k === 'COIN') { const c = n ?? 1; if (c !== 1) return out('NAK,COIN,ARG'); if (s.st !== 'IDLE' || s.cr > 0) return out('NAK,COIN,BUSY'); s.cr = 1; s.sk += 1; out('ACK,COIN,' + s.cr); out('EVT,COIN,' + c + ',' + s.cr); if (s.st === 'IDLE') s.st = 'READY'; return; }
+    if (k === 'COIN') { const c = n ?? 1; if (c !== 1) return out('NAK,COIN,ARG'); if (s.st !== 'IDLE' || s.cr > 0) return out('NAK,COIN,BUSY'); s.cr = 1; s.sk += 1; out('ACK,COIN,' + s.cr); out('EVT,COIN,' + c + ',' + s.cr); if (s.st === 'IDLE') { s.st = 'READY'; s.tg = 'URDL'[Math.random() * 4 | 0]; } return; }
     if (k === 'LEVEL') { if (n === null || n > 4) return out('NAK,LEVEL,ARG'); if (!idle) return out('NAK,LEVEL,BUSY'); if (n) { s.lv = n; out('EVT,LEVEL,' + n); } return out('ACK,LEVEL,' + n); }
     if (k === 'SHOP') { if (n !== 0 && n !== 1) return out('NAK,SHOP,ARG'); s.shop = n; out('ACK,SHOP,' + n); return out(n ? 'EVT,OPEN' : 'EVT,CLOSE'); }
     if (k === 'START') {
@@ -289,11 +289,11 @@ function simLink() {
       if (s.st !== 'READY') return out('NAK,START,BUSY');
       const pay = s.lv >= 3 ? 2 : 1, rig = s.sk < pay;
       s.cr--; s.st = 'SPIN'; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
-      out('EVT,GAME,' + s.lv + ',' + 'URDL'[Math.random() * 4 | 0]);
+      out('EVT,GAME,' + s.lv + ',' + s.tg);
       setTimeout(() => { if (s.st === 'SPIN') s.st = 'SLOW'; }, 4000);
       const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
         setTimeout(() => { const w = !rig && Math.random() < 0.35; s.st = 'RESULT';
-          out('EVT,RESULT,' + (w ? 'WIN,0,' + pay : 'LOSE,' + (1 + Math.random() * 15 | 0) + ',0'));
+          const tp = DIR_PIX[s.tg]; out('EVT,RESULT,' + (w ? 'WIN,' + tp + ',' + pay : 'LOSE,' + ((tp + 1 + Math.random() * 15 | 0) % 16) + ',0'));
           if (w) { [1, 2].slice(0, pay).forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
       return;

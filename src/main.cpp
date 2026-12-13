@@ -61,7 +61,7 @@ const int LED_COUNT = 16;
 
 const int ASSIST[5] = {0, 3, 2, 1, 0};  // 난이도별 보정 칸 수 (1단계 ±3 ~ 4단계 0)
 int win_count = 1;  // 난이도 단계 1~4
-int target_pix = 0;  // 도착(금색) 칸. 켤 때 4방향 중 하나로 고정
+int target_pix = 0;  // 도착(금색) 칸 = 이번 판 출발 지점
 bool is_win(int i) {
   return i == target_pix;
 }
@@ -726,9 +726,11 @@ int steps_to_stop() {  // 지금 감속하면 몇 칸 뒤 서는지 (감속 비�
 
 int target_dir = 0;
 int start_dir = 0;
-void new_start() {  // 출발 지점 = 4방향 중 랜덤
+void new_start() {  // 출발 지점 = 4방향 중 랜덤, 금색 도착 칸·방향 LED 도 같은 자리 (한 바퀴 돌아 제자리에 세우기)
   start_dir = random(0, 4);
-  pos = DIR_PIX[start_dir];
+  target_dir = start_dir;
+  target_pix = DIR_PIX[target_dir];
+  pos = target_pix;
 }
 
 void go(State s) {  // 상태 바꾸기
@@ -1195,7 +1197,7 @@ void setup() {
   cds_base16 = (long)analogRead(CDS_PIN) * 16;
   win_count = (1023 - analogRead(POT_PIN)) / 256 + 1;
   randomSeed(analogRead(CDS_PIN) * 31 + micros());
-  target_dir = 0;  // 도착은 위(12시, ↑ LED) 고정
+  target_dir = 0;  // 첫 판 전까지는 위. 판마다 new_start() 가 출발 = 도착으로 정함
   target_pix = DIR_PIX[target_dir];
   Serial.print(F("ROULETTE READY  target="));
   Serial.println("URDL"[target_dir]);
