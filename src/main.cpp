@@ -7,7 +7,7 @@
     D5 TB6612 PWMA(Timer0 PWM) D6 AIN1  D7 AIN2 -> N20 투입 바퀴
     D8~D11 방향 LED 위·오른쪽·아래·왼쪽 (Active Low)   D12 릴레이 IN (영업 스위치)
     A0 서보 SG90 (Timer1)   A1 가변저항(난이도)   A2 CDS(동전 감지)   A3 DHT22   A4 Trig  A5 Echo
-    경사로 조명 LED 는 외부 5V-220옴-LED-GND 직결이라 항상 켜짐. 릴레이는 투입 모터 VM 만 끊는다
+    경사로 조명 LED 는 UNO 5V-220옴-LED-GND 직결이라 항상 켜짐. 릴레이는 투입 모터 VM 만 끊는다
 
   구조
     - delay 없는 millis() 비블로킹. 룰렛·멜로디·서보 배출·투입 바퀴가 동시에 돈다
