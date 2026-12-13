@@ -57,6 +57,11 @@
              출발 때보다 CHEAT_RISE 이상 뛴다 -> 감속이 끝나도 공이 금색 칸까지 한 칸씩 더 기어가서
   선다. 어두워지는 쪽은 동전 신호와 같아서 치트로 안 쓴다.  소리 없이 시리얼에만 [CHEAT]
 
+  PC 연동 (UART 9600 8N1, 명세 docs/protocol.md, PC 프로그램 pc/dashboard.html)
+    PC -> UNO 명령 : $PING  $GET  $STREAM,ms  $COIN,n  $START  $STOP  $OUT,n  $LEVEL,n  $SHOP,0|1   (*체크섬)
+    UNO -> PC      : $STA (상태 1초마다)  $EVT (일이 생긴 순간)  $ACK / $NAK (명령 응답)
+    '$' 로 시작하지 않는 줄은 아래 테스트 명령 / [태그] 디버그 로그 (시리얼 모니터용)
+
   시리얼 테스트 명령 (9600, 한 줄 입력 + Enter)
     coin = 동전 1개 넣은 것과 같음 (투입 이펙트 -> SW1 기다림)
     out (또는 인출) = 동전을 최대 WITHDRAW_MAX 개까지 계속 배출. SW1 (또는 s) 누르면 지금 것까지만 내고 멈춤
@@ -116,6 +121,7 @@ const int PAYOUT = 2;         // 당첨 = 100원 2개
 const int EMPTY_N = STOCK_FULL + 3; // 초기화 때 배출 횟수 (통에 남은 개수를 몰라도 넉넉히)
 const bool INIT_ON_BOOT = true;      // 켤 때마다 통 비우기 -> 리필 (false 면 SW1 누르고 켤 때만)
 const int WITHDRAW_MAX = STOCK_FULL; // 시리얼 out(인출) 한 번에 최대 배출 개수
+const bool DEBUG_LOG = false; // true = 1초마다 cds·dist 튜닝 로그 (PC 대시보드는 STA 로 같은 값을 받는다)
 const int CREDIT_MAX = 9; // 크레딧이 이만큼 쌓이면 투입 바퀴를 멈춘다 (넣은 동전은 그래도 다 센다)
 
 // ── 룰렛 ──────────────────────────────────────────────
@@ -145,6 +151,50 @@ public:
 };
 Ring ring(LED_COUNT, NEO_PIN, NEO_GRBW + NEO_KHZ800);
 DHT dht(DHT_PIN, DHT22);
+
+// =====================================================
+// 0. UART 프로토콜 송신 (UNO -> PC, 4차시 시리얼).  명세 : docs/protocol.md
+//    한 줄 = $TYPE,필드,필드*CS\n    CS = '$' 와 '*' 사이 모든 바이트의 XOR (16진 대문자 2자리)
+//    tx 로 print 하면 Serial 로 나가면서 XOR 도 같이 쌓인다 -> 체크섬을 따로 계산할 필요가 없다
+//    '$' 로 시작하지 않는 줄([COIN] ... 같은 기존 로그)은 사람이 보는 디버그 로그. PC 는 해석 안 함
+// =====================================================
+class CsPrint : public Print {
+public:
+  byte cs = 0;
+  size_t write(uint8_t c) override {
+    cs ^= c;
+    return Serial.write(c);
+  }
+};
+CsPrint tx;
+
+void pkt_begin(const __FlashStringHelper* type) { // "$TYPE"
+  Serial.write('$');
+  tx.cs = 0;
+  tx.print(type);
+}
+template <typename T> void pkt_add(T v) { // ",값"
+  tx.write(',');
+  tx.print(v);
+}
+void pkt_addf(float v) { // 소수 1자리, 센서 읽기 실패(NaN)면 NA
+  tx.write(',');
+  if (isnan(v))
+    tx.print(F("NA"));
+  else
+    tx.print(v, 1);
+}
+void pkt_end() { // "*CS\n"
+  Serial.write('*');
+  if (tx.cs < 0x10)
+    Serial.write('0');
+  Serial.print(tx.cs, HEX);
+  Serial.write('\n');
+}
+void evt_begin(const __FlashStringHelper* name) { // 이벤트 : $EVT,이름,...
+  pkt_begin(F("EVT"));
+  pkt_add(name);
+}
 
 // ── 튜닝 값 ───────────────────────────────────────────
 const int COIN_DROP = 60;          // CDS 값이 기준보다 이만큼 떨어지면 동전
@@ -463,7 +513,8 @@ void draw_stock() {
 unsigned long pot_t = 0, preview_until = 0;
 unsigned long pot_move_until = 0; // 다이얼을 만지는 중 -> 이때까지 투입 모터 정지
 int pot_ref = -1;
-int pot_raw = -1; // 마지막 다이얼 값 (로그용)                 // 마지막으로 움직였다고 본 값 (잡음은 여기 안 쌓인다)
+int pot_raw = -1; // 마지막 다이얼 값 (로그용)
+int level_fix = 0; // 0 = 다이얼로 난이도, 1~4 = PC 가 LEVEL 명령으로 고정                 // 마지막으로 움직였다고 본 값 (잡음은 여기 안 쌓인다)
 
 void pot_update() {
   if (millis() - pot_t < 50)
@@ -487,6 +538,8 @@ void pot_update() {
     }
   } else
     pot_hits = 0;
+  if (level_fix)
+    return; // PC 가 고정한 동안 다이얼은 무시
   int lo = (win_count - 1) * 256, hi = win_count * 256; // 지금 구간
   if (raw < lo - 20 || raw >= hi + 20) {
     win_count = raw / 256 + 1; // 1 ~ 4
@@ -494,6 +547,9 @@ void pot_update() {
     tone(BUZZER_PIN, 600 + win_count * 200, 40);
     Serial.print(F("[LEVEL] win slots="));
     Serial.println(win_count);
+    evt_begin(F("LEVEL"));
+    pkt_add(win_count);
+    pkt_end();
   }
 }
 
@@ -556,6 +612,9 @@ void dispense_update() {
     stock_set(stock - 1);
     Serial.print(F("[PAY] 100  stock="));
     Serial.println(stock);
+    evt_begin(F("PAY"));
+    pkt_add(stock);
+    pkt_end();
     if (disp_left > 0) {
       servo_write(ANG_DROP);
       ds = D_OUT;
@@ -591,10 +650,16 @@ void dht_update(unsigned long now, bool quiet) {
     Serial.print(F("[DAMP] rh="));
     Serial.print(rh, 1);
     Serial.println(F(" condensation risk"));
+    evt_begin(F("DAMP"));
+    pkt_addf(rh);
+    pkt_end();
   } else if (damp && rh < DAMP_OFF) {
     damp = false;
     Serial.print(F("[DRY] rh="));
     Serial.println(rh, 1);
+    evt_begin(F("DRY"));
+    pkt_addf(rh);
+    pkt_end();
   }
 }
 
@@ -611,6 +676,7 @@ uint32_t temp_color(int div) {
 int mot_pwm = 0;
 unsigned long mot_t = 0, motor_test_until = 0, coin_mute_until = 0;
 bool open_state = false;
+bool shop_on = true; // false = PC 가 SHOP,0 으로 영업 종료 (재고가 있어도 릴레이 OFF)
 
 // 릴레이 = 영업 스위치.  재고 2개 이상 = ON (COM-NO 붙음 -> 투입 모터 VM + 경사로 조명에 외부 5V)
 // 바뀔 때 딸깍.  조명이 같이 꺼지고 켜지므로 0.5초 동안 동전 감지를 쉰다.  잦은 ON/OFF 는 금지라 3초 유지
@@ -623,6 +689,8 @@ void relay_update(bool open_now) {
   digitalWrite(RELAY_PIN, open_now ? RELAY_ON : RELAY_OFF);
   coin_mute_until = millis() + 500;
   Serial.println(open_now ? F("[OPEN] relay on") : F("[CLOSED] relay off"));
+  evt_begin(open_now ? F("OPEN") : F("CLOSE"));
+  pkt_end();
 }
 
 // 투입 바퀴 : 목표 PWM 까지 부드럽게 올리고 내린다 (20ms 마다)
@@ -730,26 +798,32 @@ void go(State s) {
 // 초기화 단계 : 0 = 평소, 1 = 통 비우는 중, 2 = 새 동전 넣고 SW1 기다림
 int init_phase = 0;
 
-// 시리얼 한 줄 읽기 : Enter 로 끝난 줄이 있으면 true, 내용은 ser_buf (영문은 소문자로)
-char ser_buf[16];
-byte ser_n = 0;
-bool ser_line() {
+// 시리얼 한 줄 읽기 : '\n' 이 오면 true, 내용은 rx_buf ('\r' 은 버림 = CR LF 도 OK)
+// 64바이트($ ~ \n) 넘는 줄은 \n 까지 버리고 rx_long 표시 -> NAK LONG
+char rx_buf[64];
+byte rx_n = 0;
+bool rx_long = false;
+bool rx_line() {
   while (Serial.available()) {
     char ch = Serial.read();
-    if (ch == '\n' || ch == '\r') {
-      if (ser_n == 0)
-        continue; // CR LF 의 두 번째 글자
-      ser_buf[ser_n] = 0;
-      ser_n = 0;
+    if (ch == '\r')
+      continue;
+    if (ch == '\n') {
+      if (rx_n == 0 && !rx_long)
+        continue; // 빈 줄
+      rx_buf[rx_n] = 0;
+      rx_n = 0;
       return true;
     }
-    if (ser_n < sizeof(ser_buf) - 1)
-      ser_buf[ser_n++] = (ch >= 'A' && ch <= 'Z') ? ch + 32 : ch;
+    if (rx_n < sizeof(rx_buf) - 1)
+      rx_buf[rx_n++] = ch;
+    else
+      rx_long = true;
   }
   return false;
 }
 bool is_cmd(const char* w) {
-  return strcmp(ser_buf, w) == 0;
+  return strcmp(rx_buf, w) == 0;
 }
 
 // 초기화 중이면 true (평소 상태 기계를 건너뛴다)
@@ -773,6 +847,9 @@ bool init_update(unsigned long now) {
     PLAY(MEL_FILL);
     Serial.print(F("[FILL] stock="));
     Serial.println(stock);
+    evt_begin(F("FILL"));
+    pkt_add(stock);
+    pkt_end();
     return false;
   }
   if (init_phase == 1 && ds == D_IDLE) {
@@ -803,6 +880,9 @@ bool init_update(unsigned long now) {
       PLAY(MEL_FILL);
       Serial.print(F("[OUT] done  stock="));
       Serial.println(stock);
+      evt_begin(F("OUTEND"));
+      pkt_add(stock);
+      pkt_end();
     }
   }
   if (init_phase == 2) {
@@ -821,9 +901,255 @@ bool init_update(unsigned long now) {
       PLAY(MEL_FILL);
       Serial.print(F("[FILL] stock="));
       Serial.println(stock);
+      evt_begin(F("FILL"));
+      pkt_add(stock);
+      pkt_end();
     }
   }
   return true;
+}
+
+// =====================================================
+// 8. UART 프로토콜 수신 (PC -> UNO) + 상태 주기 전송.  명세 : docs/protocol.md
+//    loop() 맨 앞에서 serial_poll() 한 번.  ISR 안에서는 시리얼을 안 쓴다
+// =====================================================
+unsigned int stream_ms = 1000; // STA 자동 전송 주기 (0 = 끔)
+unsigned long sta_t = 0;
+int coin_add = 0; // PC(COIN 명령)·시리얼(coin)로 넣은 동전 수 -> loop 에서 진짜 동전과 같이 처리
+
+const __FlashStringHelper* state_name() {
+  if (init_phase == 3)
+    return F("OUT");
+  if (init_phase)
+    return F("INIT");
+  switch (st) {
+  case IDLE: return F("IDLE");
+  case READY: return F("READY");
+  case SPIN: return F("SPIN");
+  case SLOW: return F("SLOW");
+  default: return F("RESULT");
+  }
+}
+
+// $STA,상태,크레딧,재고,단계,도착,거리,온도,습도,CDS,다이얼,모터,릴레이,영업*CS
+void send_sta() {
+  pkt_begin(F("STA"));
+  pkt_add(state_name());
+  pkt_add(credits);
+  pkt_add(stock);
+  pkt_add(win_count);
+  pkt_add("URDL"[target_dir]);
+  if (dist < 0)
+    pkt_add(-1); // 측정 실패
+  else
+    pkt_addf(dist);
+  pkt_addf(temp_c);
+  pkt_addf(rh);
+  pkt_add(cds_now);
+  pkt_add(pot_raw);
+  pkt_add(mot_rev ? -mot_pwm : mot_pwm); // 역회전 중이면 음수
+  pkt_add(open_state ? 1 : 0);
+  pkt_add(shop_on ? 1 : 0);
+  pkt_end();
+}
+
+void nak(const char* cmd, const __FlashStringHelper* code) {
+  pkt_begin(F("NAK"));
+  pkt_add(cmd);
+  pkt_add(code);
+  pkt_end();
+}
+void ack(const char* cmd) { // 뒤에 pkt_add(...) 로 값 붙이고 pkt_end()
+  pkt_begin(F("ACK"));
+  pkt_add(cmd);
+}
+
+// '$' 로 시작한 줄 : 형식 -> 체크섬 -> 명령 이름·인자 -> 상태 검사 -> 실행, 반드시 ACK 또는 NAK
+void run_cmd(unsigned long now) {
+  char* star = strchr(rx_buf, '*');
+  if (!star || strlen(star) != 3 || !isxdigit(star[1]) || !isxdigit(star[2])) {
+    nak("?", F("FMT"));
+    return;
+  }
+  *star = 0; // 몸통 끝
+  char* c = rx_buf + 1; // '$' 다음 = 명령 이름
+  byte sum = 0;
+  for (char* q = c; *q; q++)
+    sum ^= *q;
+  if (sum != strtol(star + 1, nullptr, 16)) {
+    nak("?", F("CS"));
+    return;
+  }
+  long arg = -1; // -1 = 인자 없음
+  char* comma = strchr(c, ',');
+  if (comma) { // 인자는 정수 하나
+    *comma = 0;
+    char* end;
+    arg = strtol(comma + 1, &end, 10);
+    if (end == comma + 1 || *end || arg < 0) {
+      nak(c, F("ARG"));
+      return;
+    }
+  }
+  bool idle = init_phase == 0 && (st == IDLE || st == READY); // 룰렛이 쉬는 중
+
+  if (!strcmp(c, "PING")) {
+    ack(c);
+    pkt_add(now / 1000); // 켜진 뒤 초
+    pkt_end();
+  } else if (!strcmp(c, "GET")) {
+    send_sta();
+  } else if (!strcmp(c, "STREAM")) {
+    if (!(arg == 0 || (arg >= 200 && arg <= 5000)))
+      return nak(c, F("ARG"));
+    stream_ms = arg;
+    ack(c);
+    pkt_add(arg);
+    pkt_end();
+  } else if (!strcmp(c, "COIN")) { // 동전 n개 넣은 것과 같음
+    if (arg == -1)
+      arg = 1;
+    if (arg < 1 || arg > 9)
+      return nak(c, F("ARG"));
+    if (init_phase)
+      return nak(c, F("BUSY"));
+    coin_add += arg;
+    ack(c);
+    pkt_add(credits + coin_add);
+    pkt_end();
+  } else if (!strcmp(c, "START")) { // SW1 한 번 = 출발 / 감속 / 초기화 건너뛰기·리필 확인
+    bool ok = init_phase == 1 || init_phase == 2 ||
+              (init_phase == 0 && ((st == READY && !coin_fx) || st == SPIN || st == SLOW));
+    if (arg != -1)
+      return nak(c, F("ARG"));
+    if (!ok)
+      return nak(c, F("BUSY"));
+    ser_sw1 = true;
+    ack(c);
+    pkt_end();
+  } else if (!strcmp(c, "STOP")) { // 인출 멈춤 (지금 나가는 동전까지)
+    if (init_phase != 3)
+      return nak(c, F("BUSY"));
+    ser_sw1 = true;
+    ack(c);
+    pkt_end();
+  } else if (!strcmp(c, "OUT")) { // 동전 n개 인출
+    if (arg == -1)
+      arg = WITHDRAW_MAX;
+    if (arg < 1 || arg > WITHDRAW_MAX)
+      return nak(c, F("ARG"));
+    if (!idle || ds != D_IDLE || stock == 0)
+      return nak(c, F("BUSY"));
+    init_phase = 3;
+    dispense(arg);
+    ack(c);
+    pkt_add(arg);
+    pkt_end();
+  } else if (!strcmp(c, "LEVEL")) { // 난이도 고정 1~4, 0 = 다이얼로 돌아감
+    if (arg < 0 || arg > 4)
+      return nak(c, F("ARG"));
+    if (!idle)
+      return nak(c, F("BUSY"));
+    level_fix = arg;
+    if (arg) {
+      win_count = arg;
+      preview_until = now + 1500; // 링에 단계 미리보기
+    }
+    ack(c);
+    pkt_add(arg);
+    pkt_end();
+  } else if (!strcmp(c, "SHOP")) { // 영업 1 = 시작(재고 2개 이상이면 릴레이 ON), 0 = 종료
+    if (arg != 0 && arg != 1)
+      return nak(c, F("ARG"));
+    shop_on = arg;
+    ack(c);
+    pkt_add(arg);
+    pkt_end();
+  } else
+    nak(c, F("CMD"));
+}
+
+// '$' 없는 줄 = 시리얼 모니터용 테스트 명령 (예전 그대로, 응답 없음)
+void text_cmd(unsigned long now) {
+  for (char* q = rx_buf; *q; q++) // 영문은 소문자로
+    if (*q >= 'A' && *q <= 'Z')
+      *q += 32;
+  if (init_phase) { // 초기화 · 인출 중엔 s(SW1) 만
+    if (is_cmd("s"))
+      ser_sw1 = true;
+    return;
+  }
+  char cmd = rx_buf[1] ? 0 : rx_buf[0]; // 한 글자 명령
+  if (cmd == 'c' || is_cmd("coin")) {
+    coin_add++;
+    Serial.println(F("[TEST] coin (serial)"));
+  }
+  if ((is_cmd("out") || is_cmd("인출")) && ds == D_IDLE && (st == IDLE || st == READY)) {
+    init_phase = 3;
+    dispense(WITHDRAW_MAX);
+    Serial.print(F("[OUT] withdraw up to "));
+    Serial.print(WITHDRAW_MAX);
+    Serial.println(F("  (SW1 or s = stop)"));
+  }
+  if (cmd == 'p' && ds == D_IDLE)
+    dispense(1);
+  if (cmd == 'j') {
+    shake();
+    Serial.println(F("[TEST] shake"));
+  }
+  if (cmd == 'f') {
+    stock_set(STOCK_FULL);
+    Serial.println(F("[TEST] stock=12"));
+  }
+  if (cmd == 'e') {
+    stock_set(0);
+    Serial.println(F("[TEST] stock=0"));
+  }
+  if (cmd == 'h') {
+    servo_write(ANG_HOME);
+    servo_attach();
+    Serial.println(F("[TEST] servo HOME"));
+  }
+  if (cmd == 'o') {
+    servo_write(ANG_DROP);
+    servo_attach();
+    Serial.println(F("[TEST] servo DROP"));
+  }
+  if (cmd == 'x') {
+    servo_detach();
+    Serial.println(F("[TEST] servo off"));
+  }
+  if (cmd == 'k' && (st == SPIN || st == SLOW)) {
+    cheat = true;
+    Serial.println(F("[CHEAT] test"));
+  }
+  if (cmd == 'd') {
+    damp_test = !damp_test;
+    dht_t = 0;
+    Serial.println(damp_test ? F("[TEST] rh +30") : F("[TEST] rh normal"));
+  }
+  if (cmd == 's')
+    ser_sw1 = true;
+  if (cmd == 'm') {
+    motor_test_until = now + 2000;
+    Serial.println(HAS_MOTOR ? F("[TEST] intake 2s") : F("[TEST] HAS_MOTOR=false"));
+  }
+}
+
+void serial_poll(unsigned long now) {
+  if (stream_ms && now - sta_t >= stream_ms) {
+    sta_t = now;
+    send_sta();
+  }
+  if (!rx_line())
+    return;
+  if (rx_long) {
+    rx_long = false;
+    nak("?", F("LONG"));
+  } else if (rx_buf[0] == '$')
+    run_cmd(now);
+  else
+    text_cmd(now);
 }
 
 void setup() {
@@ -893,11 +1219,10 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
+  serial_poll(now); // PC 명령 받기 + 상태 주기 전송
   melody_update();
   dispense_update();
   if (init_update(now)) {
-    if (ser_line() && is_cmd("s"))
-      ser_sw1 = true;
     motor_update(now, false); // 초기화 · 인출 중엔 투입 바퀴 정지
     if (mel == MEL_CAROL) {
       mel = nullptr;
@@ -906,11 +1231,11 @@ void loop() {
     draw_stock();
     return;
   }
-  relay_update(stock >= PAYOUT);
+  relay_update(shop_on && stock >= PAYOUT); // PC 가 영업 종료(SHOP,0)하면 재고가 있어도 OFF
   bool m_person = near || (near_t && now - near_t < 3000); // 손님 (떠나고 3초까지, 켜자마자는 아님)
   bool m_pot = (long)(pot_move_until - now) > 0;             // 다이얼 돌리는 중
   bool m_state = st == IDLE || st == READY;                  // 룰렛 안 도는 중
-  bool m_open = (open_state || !HAS_RELAY) && credits < CREDIT_MAX;
+  bool m_open = shop_on && (open_state || !HAS_RELAY) && credits < CREDIT_MAX;
   bool m_want = m_person && !m_pot && m_state && m_open;
   static bool m_last = false;
   if (m_want != m_last) { // 모터가 켜지고 꺼지는 이유를 로그로
@@ -937,6 +1262,7 @@ void loop() {
 
   // ── 동전 : 어느 상태든 받는다 ──
   bool coin = coin_check();
+  coin = coin || coin_add > 0;
 
   // ── 치트 : 도는 중에 플래시 (2ms 샘플 5번 연속 = 10ms 이상 밝음) ──
   if ((st == SPIN || st == SLOW) && !cheat) {
@@ -947,70 +1273,17 @@ void loop() {
       Serial.print(cds_now);
       Serial.print(F(" ref="));
       Serial.println(cds_ref);
+      evt_begin(F("CHEAT"));
+      pkt_add(cds_now);
+      pkt_end();
     }
   }
 
-  // ── 시리얼 테스트 명령 ──
-  if (ser_line()) {
-    char cmd = ser_buf[1] ? 0 : ser_buf[0]; // 한 글자 명령
-    if (cmd == 'c' || is_cmd("coin")) {
-      coin = true;
-      Serial.println(F("[TEST] coin (serial)"));
-    }
-    if ((is_cmd("out") || is_cmd("인출")) && ds == D_IDLE && (st == IDLE || st == READY)) {
-      init_phase = 3;
-      dispense(WITHDRAW_MAX);
-      Serial.print(F("[OUT] withdraw up to "));
-      Serial.print(WITHDRAW_MAX);
-      Serial.println(F("  (SW1 or s = stop)"));
-    }
-    if (cmd == 'p' && ds == D_IDLE)
-      dispense(1);
-    if (cmd == 'j') {
-      shake();
-      Serial.println(F("[TEST] shake"));
-    }
-    if (cmd == 'f') {
-      stock_set(STOCK_FULL);
-      Serial.println(F("[TEST] stock=12"));
-    }
-    if (cmd == 'e') {
-      stock_set(0);
-      Serial.println(F("[TEST] stock=0"));
-    }
-    if (cmd == 'h') {
-      servo_write(ANG_HOME);
-      servo_attach();
-      Serial.println(F("[TEST] servo HOME"));
-    }
-    if (cmd == 'o') {
-      servo_write(ANG_DROP);
-      servo_attach();
-      Serial.println(F("[TEST] servo DROP"));
-    }
-    if (cmd == 'x') {
-      servo_detach();
-      Serial.println(F("[TEST] servo off"));
-    }
-    if (cmd == 'k' && (st == SPIN || st == SLOW)) {
-      cheat = true;
-      Serial.println(F("[CHEAT] test"));
-    }
-    if (cmd == 'd') {
-      damp_test = !damp_test;
-      dht_t = 0;
-      Serial.println(damp_test ? F("[TEST] rh +30") : F("[TEST] rh normal"));
-    }
-    if (cmd == 's')
-      ser_sw1 = true;
-    if (cmd == 'm') {
-      motor_test_until = now + 2000;
-      Serial.println(HAS_MOTOR ? F("[TEST] intake 2s") : F("[TEST] HAS_MOTOR=false"));
-    }
-  }
   if (coin) {
-    stock_set(stock + 1); // 넣은 동전은 배출 통으로 들어간다
-    credits++;            // 넣은 돈은 절대 버리지 않는다
+    int n = max(coin_add, 1); // 진짜 동전 1개 또는 PC 가 넣은 n개
+    coin_add = 0;
+    stock_set(stock + n); // 넣은 동전은 배출 통으로 들어간다
+    credits += n;         // 넣은 돈은 절대 버리지 않는다
     PLAY(MEL_COIN);
     coin_fx = true; // 투입 이펙트 먼저, 시작은 SW1 을 눌러야
     coin_fx_t = now;
@@ -1019,6 +1292,10 @@ void loop() {
     Serial.print(credits);
     Serial.print(F(" stock="));
     Serial.println(stock);
+    evt_begin(F("COIN"));
+    pkt_add(n); // 이번에 들어온 동전 수
+    pkt_add(credits);
+    pkt_end();
     if (st == IDLE)
       go(READY);
   }
@@ -1047,6 +1324,9 @@ void loop() {
     if (n != near) {
       Serial.print(n ? F("[NEAR] dist=") : F("[GONE] dist="));
       Serial.println(dist, 1);
+      evt_begin(n ? F("NEAR") : F("GONE"));
+      pkt_addf(dist);
+      pkt_end();
     }
     near = n;
     if (n)
@@ -1122,6 +1402,9 @@ void loop() {
     if (sw1 && stock < PAYOUT) { // 당첨돼도 줄 돈이 없다 -> 시작 거부
       PLAY(MEL_ERR);
       Serial.println(F("[EMPTY] refill first"));
+      evt_begin(F("EMPTY"));
+      pkt_add(stock);
+      pkt_end();
     } else if (sw1) { // 출발 지점에서 출발
       credits--;
       PLAY(MEL_START);
@@ -1135,6 +1418,10 @@ void loop() {
       Serial.print("URDL"[start_dir]);
       Serial.print(F(" -> target "));
       Serial.println("URDL"[target_dir]);
+      evt_begin(F("GAME"));
+      pkt_add(win_count);
+      pkt_add("URDL"[start_dir]);
+      pkt_end();
     }
     break;
 
@@ -1199,6 +1486,10 @@ void loop() {
           Serial.print(F("[STOP] pos="));
           Serial.print(pos);
           Serial.println(win ? F(" WIN 200") : F(" LOSE"));
+          evt_begin(F("RESULT"));
+          pkt_add(win ? F("WIN") : F("LOSE"));
+          pkt_add(pos);
+          pkt_end();
           go(RESULT);
         }
       }
@@ -1227,7 +1518,7 @@ void loop() {
 
   // ── 튜닝용 로그 (1초마다) ──
   static unsigned long log_t = 0;
-  if (now - log_t >= 1000) {
+  if (DEBUG_LOG && now - log_t >= 1000) {
     log_t = now;
     Serial.print(F("cds="));
     Serial.print(cds_now);
