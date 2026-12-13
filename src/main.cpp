@@ -68,10 +68,10 @@ bool is_win(int i) {
 
 // 링 실물 보정 : 코드 칸 번호(위=0, 시계방향) -> 실물 번호
 // 실물이 반시계 번호라 MIRROR, 달린 각도만큼 RING_OFS (금색 칸을 방향 LED 에 맞춤)
-// 2026-12-13 사진: OFS 1 일 때 왼쪽 도착이 시계 6칸 자리(4~5시) -> OFS -5
+// 2026-12-13 사진: OFS -5 일 때 위 도착(코드 0번)이 3시에 켜짐 -> 실물 11번이 3시, 반시계 번호라 실물 15번이 12시 -> OFS -1
 // 시리얼 r = 4방향 확인, < > = OFS -1/+1, v = MIRROR 뒤집기 (바로 적용, 맞는 값을 여기 적는다)
 bool RING_MIRROR = true;
-int RING_OFS = -5;
+int RING_OFS = -1;
 class Ring : public Adafruit_NeoPixel {
 public:
   Ring(uint16_t n, int16_t p, neoPixelType t) : Adafruit_NeoPixel(n, p, t) {}
