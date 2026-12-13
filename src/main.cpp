@@ -189,9 +189,6 @@ const Note MEL_ERR[] PROGMEM = {{220, 150}, {0, 60}, {220, 300}};
 const Note MEL_FILL[] PROGMEM = {{1047, 80}, {1319, 80}, {1568, 80}, {2093, 200}};
 const Note MEL_LOSE[] PROGMEM = {{392, 240}, {370, 240}, {349, 240}, {330, 600}};
 const Note MEL_DAMP[] PROGMEM = {{1760, 80}, {0, 80}, {1760, 80}, {0, 80}, {1760, 80}};
-const Note MEL_HI_COLD[] PROGMEM = {{523, 180}, {659, 180}, {784, 360}};
-const Note MEL_HI_HOT[] PROGMEM = {{1047, 60}, {1319, 60}, {1568, 60}, {2093, 60}, {1568, 60}, {2093, 160}};
-const Note MEL_HI_HUMID[] PROGMEM = {{2093, 60}, {0, 60}, {1568, 60}, {0, 60}, {1175, 140}};
 
 const bool HAS_CAROL = true;
 const int CAROL_SONG = 1;
@@ -602,7 +599,6 @@ void draw_board(int pos, bool ball) {
 
 enum Mood { COLD, MILD, HOT, HUMID };
 Mood mood = MILD;
-const unsigned int GREET_MS[4] = {120, 80, 45, 100};
 
 Mood pick_mood() {
   if (damp)
@@ -625,28 +621,24 @@ const __FlashStringHelper* mood_name(Mood m) {
   }
 }
 
-uint32_t greet_color(Mood m) {
-  switch (m) {
-  case COLD: return ring.Color(0, 60, 255, 40);
-  case HOT: return ring.Color(255, 90, 0, 20);
-  case HUMID: return ring.Color(0, 180, 200, 40);
-  default: return ring.Color(40, 40, 40, 200);
-  }
-}
-
-void play_greet(Mood m) {
-  switch (m) {
-  case COLD: PLAY(MEL_HI_COLD); break;
-  case HOT: PLAY(MEL_HI_HOT); break;
-  case HUMID: PLAY(MEL_HI_HUMID); break;
-  default: PLAY(MEL_HELLO); break;
+uint32_t near_color(int i) {
+  if (is_win(i))
+    return ring.Color(200, 130, 0, 0);
+  bool odd = i % 2;
+  switch (mood) {
+  case COLD: return odd ? ring.Color(0, 110, 170, 20) : ring.Color(0, 20, 200, 0);
+  case HOT: return odd ? ring.Color(200, 0, 20, 0) : ring.Color(220, 70, 0, 0);
+  case HUMID: return odd ? ring.Color(0, 60, 120, 30) : ring.Color(0, 150, 170, 0);
+  default: return slot_color(i, 1);
   }
 }
 
 void draw_greet(unsigned long now) {
-  for (int i = 0; i < LED_COUNT; i++)
-    ring.setPixelColor(i, slot_color(i, 8));
-  ring.setPixelColor((now / GREET_MS[mood]) % LED_COUNT, greet_color(mood));
+  for (int i = 0; i < LED_COUNT; i++) {
+    uint32_t c = near_color(i);
+    ring.setPixelColor(i, ring.Color(((c >> 16) & 0xFF) / 8, ((c >> 8) & 0xFF) / 8, (c & 0xFF) / 8, (c >> 24) / 8));
+  }
+  ring.setPixelColor((now / 80) % LED_COUNT, ring.Color(40, 40, 40, 200));
   ring_show();
 }
 
@@ -1182,7 +1174,7 @@ void loop() {
     if (n && !near) {
       mood = pick_mood();
       if (st == IDLE)
-        play_greet(mood);
+        PLAY(MEL_HELLO);
     }
     if (n != near) {
       Serial.print(n ? F("[NEAR] dist=") : F("[GONE] dist="));
@@ -1219,6 +1211,7 @@ void loop() {
         }
         ring_show();
       } else if (near) {
+        mood = pick_mood();
         draw_greet(now);
       } else {
         int b = (now / 8) % 512;
