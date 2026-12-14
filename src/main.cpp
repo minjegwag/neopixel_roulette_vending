@@ -152,13 +152,17 @@ const unsigned long AUTO_SLOW_MS = 10000;  // 안 눌러도 10초 뒤 자동 감
 const unsigned long MIN_SPIN_MS = 1500;  // 출발 후 1.5초는 정지 무시 (버튼 튐)
 const int ANG_HOME = 0;  // 원판 구멍이 동전 통 아래
 const int ANG_DROP = 180;  // 원판 구멍이 배출구 위
-const unsigned long MOVE_MS = 500;
+const int SERVO_STEP = 3;  // 배출 원판은 15ms 마다 3도씩 천천히 (180도 = 약 0.9초). 동전이 많이 쌓여 무거워도 구멍에 제대로 걸리게
+const unsigned long SERVO_STEP_MS = 15;
+const unsigned int DROP_DWELL = 400;  // 배출구 위에서 머무는 시간 (동전 떨어질 시간)
+const unsigned int HOME_DWELL = 600;  // 통 아래에서 머무는 시간 (다음 동전이 구멍에 들어갈 시간)
 const int SHAKE_ANG = 6;  // 동전 들어온 뒤 원판 흔들기 (선 동전 눕히기)
 const unsigned int SHAKE_WAIT = 700;
 const unsigned int SHAKE_STEP = 150;
 const float DAMP_ON = 80.0, DAMP_OFF = 75.0;  // 결로 경고 켜기/끄기 습도
 const unsigned long DHT_MS = 2500;  // DHT22 읽기 간격
 const int INTAKE_PWM = 150;  // 투입 바퀴 PWM
+const unsigned long KICK_MS = 150;  // 출발·방향 바꿀 때 잠깐 최대 PWM (동전 무게로 안 도는 것 방지)
 // 12·3·6·9시 칸 (위 오른쪽 아래 왼쪽)
 const int DIR_PIX[4] = {
     0, 4, 8, 12};
@@ -175,6 +179,8 @@ ISR(TIMER1_COMPA_vect) {
 ISR(TIMER1_COMPB_vect) {
   PORTC &= ~(1 << PORTC0);
 }
+
+int servo_ang = 0, servo_goal = 0;  // 지금 각도, 가려는 각도 (dispense_update 가 한 걸음씩)
 
 void servo_write(int angle) {  // 각도 -> 펄스 0.5~2.4ms
   unsigned int us = 500 + (long)angle * 1900 / 180;
@@ -497,42 +503,64 @@ enum Disp { D_IDLE, D_OUT, D_BACK, D_REST, D_SHAKE };
 Disp ds = D_IDLE;
 int disp_left = 0, shake_left = 0;
 unsigned long ds_t = 0;
-unsigned int ds_wait = MOVE_MS;
+unsigned int ds_wait = DROP_DWELL;
+unsigned long sv_t = 0;
+
+void servo_set(int angle) {  // 바로 그 각도로 (흔들기·시험용)
+  servo_ang = servo_goal = angle;
+  servo_write(angle);
+}
 
 void dispense(int n) {  // n개 배출 시작
   disp_left = n;
+  servo_write(servo_ang);
   servo_attach();
-  servo_write(ANG_DROP);
+  servo_goal = ANG_DROP;
   ds = D_OUT;
   ds_t = millis();
-  ds_wait = MOVE_MS;
+  ds_wait = DROP_DWELL;
 }
 
 void shake() {  // 원판 0<->6도 흔들기 (구멍은 아직 통 아래)
   if (ds != D_IDLE)
     return;
   shake_left = 6;
-  servo_write(ANG_HOME);
+  servo_set(ANG_HOME);
   servo_attach();
   ds = D_SHAKE;
   ds_t = millis();
   ds_wait = SHAKE_WAIT;
 }
 
-void dispense_update() {  // loop 마다 : 시간이 되면 다음 단계
+void dispense_update() {  // loop 마다 : 원판을 한 걸음씩 옮기고, 도착해서 머문 시간이 되면 다음 단계
   unsigned long now = millis();
-  if (ds == D_IDLE || now - ds_t < ds_wait)
+  if (ds == D_IDLE)
+    return;
+  if (servo_ang != servo_goal) {
+    if (now - sv_t >= SERVO_STEP_MS) {
+      sv_t = now;
+      if (servo_ang < servo_goal)
+        servo_ang = min(servo_ang + SERVO_STEP, servo_goal);
+      else
+        servo_ang = max(servo_ang - SERVO_STEP, servo_goal);
+      servo_write(servo_ang);
+    }
+    ds_t = now;  // 머무는 시간은 도착한 뒤부터 잰다
+    return;
+  }
+  if (now - ds_t < ds_wait)
     return;
   ds_t = now;
   if (ds == D_SHAKE) {
     shake_left--;
-    servo_write(shake_left % 2 ? ANG_HOME + SHAKE_ANG : ANG_HOME);
+    servo_set(shake_left % 2 ? ANG_HOME + SHAKE_ANG : ANG_HOME);
     ds_wait = SHAKE_STEP;
     if (shake_left <= 0)
       ds = D_REST;
   } else if (ds == D_OUT) {
-    servo_write(ANG_HOME);
+    servo_goal = ANG_HOME;
     ds = D_BACK;
+    ds_wait = HOME_DWELL;
   } else if (ds == D_BACK) {
     disp_left--;
     stock_set(stock - 1);
@@ -542,8 +570,9 @@ void dispense_update() {  // loop 마다 : 시간이 되면 다음 단계
     pkt_int(stock);
     pkt_end();
     if (disp_left > 0) {
-      servo_write(ANG_DROP);
+      servo_goal = ANG_DROP;
       ds = D_OUT;
+      ds_wait = DROP_DWELL;
     } else
       ds = D_REST;
   } else {
@@ -615,6 +644,7 @@ void relay_update(bool open_now) {  // 릴레이 ON = 투입 모터 VM 에 외�
 bool mot_rev = false;
 unsigned long dir_t = 0;
 unsigned long gap_until = 0;
+unsigned long kick_until = 0;
 void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표까지 서서히
   if (!HAS_MOTOR || now - mot_t < 20)
     return;
@@ -624,6 +654,8 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표
   int target = want ? INTAKE_PWM : 0;
   if (mot_pwm != target)
     coin_mute_until = now + 300;
+  if (mot_pwm == 0 && target > 0)
+    kick_until = now + KICK_MS;  // 서 있다가 출발 : 처음엔 세게
   if (mot_pwm < target)
     mot_pwm = min(mot_pwm + 10, target);
   else if (mot_pwm > target)
@@ -638,18 +670,21 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표
     mot_rev = true;
     dir_t = now;
     gap_until = now + DIR_GAP_MS;
+    kick_until = gap_until + KICK_MS;
     coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
   } else if (mot_rev && now - dir_t >= JAM_REV_MS + DIR_GAP_MS) {
     mot_rev = false;
     dir_t = now;
     gap_until = now + DIR_GAP_MS;
+    kick_until = gap_until + KICK_MS;
     coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
   }
   bool gap = (long)(gap_until - now) > 0;
   digitalWrite(MOTOR_IN1, mot_pwm > 0 && !mot_rev && !gap ? HIGH : LOW);
   if (HAS_REVERSE)
     digitalWrite(MOTOR_IN2, mot_pwm > 0 && mot_rev && !gap ? HIGH : LOW);
-  analogWrite(MOTOR_PWM, mot_pwm);
+  bool kick = mot_pwm > 0 && (long)(kick_until - now) > 0;
+  analogWrite(MOTOR_PWM, kick ? 255 : mot_pwm);
 }
 
 // ── 11. 링 화면 ────────────────────────────────
@@ -1113,12 +1148,12 @@ void text_cmd(unsigned long now) {
     Serial.println(F("[TEST] stock=0"));
   }
   if (cmd == 'h') {
-    servo_write(ANG_HOME);
+    servo_set(ANG_HOME);
     servo_attach();
     Serial.println(F("[TEST] servo HOME"));
   }
   if (cmd == 'o') {
-    servo_write(ANG_DROP);
+    servo_set(ANG_DROP);
     servo_attach();
     Serial.println(F("[TEST] servo DROP"));
   }
@@ -1203,7 +1238,7 @@ void setup() {
   ring.clear();
   ring.show();
 
-  servo_write(ANG_HOME);
+  servo_set(ANG_HOME);
   servo_attach();
   delay(600);
   servo_detach();
