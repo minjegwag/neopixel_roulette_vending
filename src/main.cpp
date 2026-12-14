@@ -746,6 +746,7 @@ const unsigned long COIN_FX_MS = 1400;  // 동전 투입 이펙트 (이 동안 S
 unsigned long coin_fx_t = 0;
 bool coin_fx = false;
 int credits = 0, pos = 0, slow_left = 0;  // pos = 공 칸, slow_left = 감속 후 남은 칸
+int spin_dir = 1;  // 공 도는 방향 : 1 = 시계, -1 = 반시계 (판마다 랜덤)
 unsigned int step_ms = START_MS;
 bool near = false, win = false;
 float dist = -1;
@@ -1477,16 +1478,19 @@ void loop() {
         pkt_end();
       }
       PLAY(MEL_START);
+      spin_dir = random(0, 2) ? 1 : -1;  // 이번 판 회전 방향
       step_ms = START_MS;
       step_t = now;
       go(SPIN);
       Serial.print(F("[SPIN] from "));
       Serial.print("URDL"[start_dir]);
       Serial.print(F(" -> target "));
-      Serial.println("URDL"[target_dir]);
+      Serial.print("URDL"[target_dir]);
+      Serial.println(spin_dir > 0 ? F(" CW") : F(" CCW"));
       evt_begin("GAME");
       pkt_int(win_count);
       pkt_char("URDL"[start_dir]);
+      pkt_str(spin_dir > 0 ? "CW" : "CCW");
       pkt_end();
     }
     break;
@@ -1505,7 +1509,8 @@ void loop() {
         rigged = true;  // 손님이 안 멈추고 저절로 서면 보정 없이 꽝
       }
       int left = steps_to_stop() + random(0, 3);
-      int d = (target_pix - (pos + left) % LED_COUNT + LED_COUNT) % LED_COUNT;
+      int land = ((pos + spin_dir * left) % LED_COUNT + LED_COUNT) % LED_COUNT;  // 이대로 두면 설 칸
+      int d = ((target_pix - land) * spin_dir % LED_COUNT + LED_COUNT) % LED_COUNT;  // 도는 방향으로 몇 칸 더 가야 금색 칸인지
       if (d > LED_COUNT / 2)
         d -= LED_COUNT;
       if (rigged) {
@@ -1530,7 +1535,7 @@ void loop() {
     // 한 칸 이동 : 가속(SPIN) 또는 감속(SLOW)
     if (now - step_t >= step_ms) {
       step_t = now;
-      pos = (pos + 1) % LED_COUNT;
+      pos = (pos + spin_dir + LED_COUNT) % LED_COUNT;
       draw_board(pos, true);
       tick(1800 - min(step_ms, STOP_MS) * 2);
       if (st == SPIN && step_ms > TOP_MS[win_count]) {
