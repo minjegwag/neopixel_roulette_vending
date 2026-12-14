@@ -146,7 +146,7 @@ const unsigned int STOP_MS = 450;  // 한 칸이 이보다 느려지면 정지
 const unsigned int TOP_MS[5] = {0, 40, 34, 28, 22};  // 난이도별 최고 속도 (높을수록 빠름)
 const int ACCEL[5] = {0, 90, 88, 86, 84};  // 가속 : 한 칸마다 x0.90 ~ x0.84
 const int DECEL[5] = {0, 112, 110, 108, 106};  // 감속 : 한 칸마다 x1.12 ~ x1.06
-const unsigned long AUTO_SLOW_MS = 10000;  // 안 눌러도 10초 뒤 자동 감속
+const unsigned long AUTO_SLOW_MS = 10000;  // 안 눌러도 10초 뒤 자동 감속 (그 판은 무조건 꽝)
 const unsigned long MIN_SPIN_MS = 1500;  // 출발 후 1.5초는 정지 무시 (버튼 튐)
 const int ANG_HOME = 0;  // 원판 구멍이 동전 통 아래
 const int ANG_DROP = 180;  // 원판 구멍이 배출구 위
@@ -361,7 +361,7 @@ unsigned long cds_t = 0, dark_t = 0;
 int cds_now = 0;
 int cds_min = 1023;
 int cds_max = 0;
-bool rigged = false;  // 이번 판 재고 부족 -> 무조건 꽝
+bool rigged = false;  // 이번 판 무조건 꽝 (재고 부족, 또는 안 눌러서 자동 정지)
 int pay_n = 2;  // 이번 판 당첨 반환 개수
 
 bool coin_check() {  // 2ms 마다 읽고, 갑자기 어두워지는 순간 true
@@ -1453,8 +1453,10 @@ void loop() {
       Serial.println(F("[SW1] stop"));
     // 감속 시작 : 설 칸을 미리 계산(+0~2칸 랜덤)하고 도착 근처면 ASSIST 만큼 끌어당김
     if (st == SPIN && (sw1 || now - st_t > AUTO_SLOW_MS)) {
-      if (!sw1)
-        Serial.println(F("[AUTO] 10s -> slow"));
+      if (!sw1) {
+        Serial.println(F("[AUTO] 10s -> slow, lose"));
+        rigged = true;  // 손님이 안 멈추고 저절로 서면 보정 없이 꽝
+      }
       int left = steps_to_stop() + random(0, 3);
       int d = (target_pix - (pos + left) % LED_COUNT + LED_COUNT) % LED_COUNT;
       if (d > LED_COUNT / 2)

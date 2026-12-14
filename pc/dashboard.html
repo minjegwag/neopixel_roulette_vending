@@ -288,11 +288,11 @@ function simLink() {
       if (s.st === 'SPIN') { s.st = 'SLOW'; out('ACK,START'); return; }
       if (s.st !== 'READY') return out('NAK,START,BUSY');
       const pay = s.lv >= 3 ? 2 : 1, rig = s.sk < pay;
-      s.cr--; s.st = 'SPIN'; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
+      s.cr--; s.st = 'SPIN'; s.auto = 0; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
       out('EVT,GAME,' + s.lv + ',' + 'URDL'[('URDL'.indexOf(s.tg) + 1 + (Math.random() * 3 | 0)) % 4]);
-      setTimeout(() => { if (s.st === 'SPIN') s.st = 'SLOW'; }, 4000);
+      setTimeout(() => { if (s.st === 'SPIN') { s.st = 'SLOW'; s.auto = 1; } }, 10000);
       const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
-        setTimeout(() => { const w = !rig && Math.random() < 0.35; s.st = 'RESULT';
+        setTimeout(() => { const w = !rig && !s.auto && Math.random() < 0.35; s.st = 'RESULT';
           const tp = DIR_PIX[s.tg]; out('EVT,RESULT,' + (w ? 'WIN,' + tp + ',' + pay : 'LOSE,' + ((tp + 1 + Math.random() * 15 | 0) % 16) + ',0'));
           if (w) { [1, 2].slice(0, pay).forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
