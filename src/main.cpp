@@ -445,12 +445,13 @@ int pix_dir(int p) {
 // ── 7. 난이도 다이얼 : 가변저항 4구간 -> 1~4단계 (경계 ±20 여유) ──
 unsigned long pot_t = 0, preview_until = 0;
 unsigned long pot_move_until = 0;  // 다이얼 만지는 중 -> 투입 모터 잠깐 정지
+unsigned long pot_quiet_until = 0;  // 투입 모터 출발·방향 전환(KICK) 직후 -> 다이얼 값이 튀므로 안 읽음
 int pot_ref = -1;
 int pot_raw = -1;
 int level_fix = 0;  // PC LEVEL 명령으로 고정 (0 = 다이얼)
 
 void pot_update() {
-  if (millis() - pot_t < 50)
+  if (millis() - pot_t < 50 || (long)(pot_quiet_until - millis()) > 0)
     return;
   pot_t = millis();
   int raw = 0;
@@ -474,17 +475,25 @@ void pot_update() {
     pot_hits = 0;
   if (level_fix)
     return;
+  // 단계 경계 ±20 밖으로 4번 연속(200ms) 나가야 단계 바뀜 (투입 모터 잡음으로 다이얼 값이 튀어 대기 화면이 미리보기로 바뀌고 삑이 캐롤을 끊던 것 막기)
+  static byte lv_hits = 0;
   int lo = (win_count - 1) * 256, hi = win_count * 256;
-  if (raw < lo - 20 || raw >= hi + 20) {
-    win_count = raw / 256 + 1;
-    preview_until = millis() + 1500;
-    tone(BUZZER_PIN, 600 + win_count * 200, 40);
-    Serial.print(F("[LEVEL] win slots="));
-    Serial.println(win_count);
-    evt_begin("LEVEL");
-    pkt_int(win_count);
-    pkt_end();
+  if (raw >= lo - 20 && raw < hi + 20) {
+    lv_hits = 0;
+    return;
   }
+  if (++lv_hits < 4)
+    return;
+  lv_hits = 0;
+  win_count = raw / 256 + 1;
+  preview_until = millis() + 1500;
+  if (!mel)  // 멜로디(캐롤) 중이면 삑 생략 (음이 끊기지 않게)
+    tone(BUZZER_PIN, 600 + win_count * 200, 40);
+  Serial.print(F("[LEVEL] win slots="));
+  Serial.println(win_count);
+  evt_begin("LEVEL");
+  pkt_int(win_count);
+  pkt_end();
 }
 
 void draw_preview() {  // 단계 수만큼 금색 점
@@ -630,8 +639,10 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 : 출발·정�
   int target = want ? INTAKE_PWM : 0;
   if (mot_pwm != target)
     coin_mute_until = now + COIN_MUTE_DIR;  // 출발·정지 순간만 잠깐 쉼 (미리 올려 둔 동전 놓치지 않게)
-  if (mot_pwm == 0 && target > 0)
+  if (mot_pwm == 0 && target > 0) {
     kick_until = now + KICK_MS;  // 서 있다가 출발 : 처음엔 세게
+    pot_quiet_until = kick_until + 150;
+  }
   mot_pwm = target;  // 출발은 KICK 이 밀어 주므로 바로, 멈출 땐 바로 (다음 동전이 딸려 들어가지 않게)
 
   // 걸림 방지 : 정방향 3초 -> 역 0.4초, 바꿀 때마다 0.1초 정지
@@ -645,12 +656,14 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 : 출발·정�
     gap_until = now + DIR_GAP_MS;
     kick_until = gap_until + KICK_MS;
     coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
+    pot_quiet_until = kick_until + 150;
   } else if (mot_rev && now - dir_t >= JAM_REV_MS + DIR_GAP_MS) {
     mot_rev = false;
     dir_t = now;
     gap_until = now + DIR_GAP_MS;
     kick_until = gap_until + KICK_MS;
     coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
+    pot_quiet_until = kick_until + 150;
   }
   bool gap = (long)(gap_until - now) > 0;
   digitalWrite(MOTOR_IN1, mot_pwm > 0 && !mot_rev && !gap ? HIGH : LOW);
@@ -1235,6 +1248,15 @@ void setup() {
 
 void loop() {
   unsigned long now = millis();
+  // loop 한 바퀴가 60ms 넘게 걸리면 로그 (부저·링이 멈칫하는 원인 찾기용)
+  static unsigned long loop_t = 0;
+  if (loop_t && now - loop_t > 60) {
+    Serial.print(F("[SLOW] loop="));
+    Serial.print(now - loop_t);
+    Serial.print(F("ms st="));
+    Serial.println(st);
+  }
+  loop_t = now;
   // loop : 매번 위에서 아래로 한 바퀴. 막히는 코드 없음
   serial_poll(now);
   melody_update();
