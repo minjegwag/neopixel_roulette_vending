@@ -35,6 +35,8 @@ const bool HAS_REVERSE = true;  // AIN2 로 역회전 가능
 const unsigned long JAM_FWD_MS = 3000;  // 정방향 3초마다
 const unsigned long JAM_REV_MS = 400;  // 0.4초 역회전 = 걸린 동전 빼기
 const unsigned long DIR_GAP_MS = 100;  // 방향 바꿀 때 잠깐 정지 (H브리지 보호)
+// 방향이 바뀌는 순간 앞뒤만 동전 감지 쉼 (예전엔 역회전 내내 + 0.3초 = 3.6초 중 약 0.9초를 못 봐서 동전을 놓침)
+const unsigned long COIN_MUTE_DIR = 80;
 const int RELAY_PIN = 12;
 const int RELAY_ON = HIGH, RELAY_OFF = LOW;  // 점퍼 H : HIGH = ON
 
@@ -619,7 +621,7 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표
   if (mot_pwm < target)
     mot_pwm = min(mot_pwm + 10, target);
   else if (mot_pwm > target)
-    mot_pwm = max(mot_pwm - 20, target);
+    mot_pwm = target;  // 멈출 땐 바로 (동전 들어오면 다음 동전이 딸려 들어가지 않게)
 
   // 걸림 방지 : 정방향 3초 -> 역 0.4초, 바꿀 때마다 0.1초 정지
   if (mot_pwm == 0) {
@@ -630,14 +632,14 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표
     mot_rev = true;
     dir_t = now;
     gap_until = now + DIR_GAP_MS;
+    coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
   } else if (mot_rev && now - dir_t >= JAM_REV_MS + DIR_GAP_MS) {
     mot_rev = false;
     dir_t = now;
     gap_until = now + DIR_GAP_MS;
+    coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
   }
   bool gap = (long)(gap_until - now) > 0;
-  if (mot_rev || gap)
-    coin_mute_until = now + 300;
   digitalWrite(MOTOR_IN1, mot_pwm > 0 && !mot_rev && !gap ? HIGH : LOW);
   if (HAS_REVERSE)
     digitalWrite(MOTOR_IN2, mot_pwm > 0 && mot_rev && !gap ? HIGH : LOW);
