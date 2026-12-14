@@ -1,6 +1,6 @@
 /*
   NeoPixel 룰렛 자판기 (마이크로컨트롤러응용 기말, Arduino UNO R3)
-  100원을 넣고 SW1 로 룰렛을 돌려 세운다. 금색 도착 칸에 서면 100원 배출 (난이도 1·2단계 1개, 3·4단계 2개).
+  100원을 넣고 SW1 로 룰렛을 돌려 세운다. 금색 도착 칸에 서면 100원 배출 (난이도 1·2단계 1개, 3단계 2개, 4단계 3개).
 
   핀
     D2 NeoPixel 링 16칸 RGBW   D3 수동 부저(Timer2 tone)   D4 SW1 (PCINT20 핀 변화 인터럽트)
@@ -51,7 +51,7 @@ const bool HAS_MOTOR = true;
 const bool FREE_PLAY = false;  // true = 동전 없이 시험
 const int DIR_LEDS[4] = {8, 9, 11, 10};  // 위 오른쪽 아래 왼쪽 (실물 배선: D11 = 아래, D10 = 왼쪽)
 const int STOCK_FULL = 5;  // 리필 개수
-const int PAYOUT[5] = {0, 1, 1, 2, 2};  // 난이도별 당첨 반환 개수 (1·2단계 1개, 3·4단계 2개)
+const int PAYOUT[5] = {0, 1, 1, 2, 3};  // 난이도별 당첨 반환 개수 (1·2단계 1개, 3단계 2개, 4단계 3개)
 const int EMPTY_N = STOCK_FULL + 3;  // 켤 때 통 비우기 배출 횟수
 const bool INIT_ON_BOOT = true;  // 켤 때마다 통 비우기 -> 리필
 const int WITHDRAW_MAX = STOCK_FULL;
