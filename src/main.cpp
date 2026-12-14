@@ -1227,6 +1227,21 @@ void setup() {
   delay(600);
   servo_detach();
 
+  // 첫 온습도는 켤 때 꼭 읽어 둠 (DHT22 는 켜고 1초 뒤부터 응답, 손님이 오면 캐롤·모터 때문에 한동안 안 읽음)
+  delay(400);
+  for (int k = 0; k < 2 && isnan(temp_c); k++) {
+    if (k > 0)
+      delay(2000);  // 라이브러리 최소 간격 2초
+    dht_t = millis() - DHT_MS;
+    dht_update(millis(), true);
+  }
+  if (!isnan(temp_c)) {
+    Serial.print(F("[DHT] t="));
+    Serial.print(temp_c, 1);
+    Serial.print(F(" rh="));
+    Serial.println(rh, 1);
+  }
+
   delay(100);
   cds_base16 = (long)analogRead(CDS_PIN) * 16;
   win_count = (1023 - analogRead(POT_PIN)) / 256 + 1;
