@@ -71,10 +71,10 @@ input[type=number]{width:60px}
   <section>
     <h2>원격 조작</h2>
     <div class="row"><span class="lab">게임</span>
-      동전 <input type="number" id="nCoin" min="1" max="9" value="1"><button id="bCoin">넣기</button>
+      <button id="bCoin" title="크레딧 0 이고 대기 중일 때만 받음 (1판 = 동전 1개)">동전 1개 넣기</button>
       <button class="pri" data-c="START" title="SW1 한 번 누른 것과 같음">START / 정지</button></div>
     <div class="row"><span class="lab">인출</span>
-      <input type="number" id="nOut" min="1" max="12" value="12">개 <button id="bOut">배출</button><button data-c="STOP">멈춤</button></div>
+      <input type="number" id="nOut" min="1" max="5" value="5">개 <button id="bOut">배출</button><button data-c="STOP">멈춤</button></div>
     <div class="row"><span class="lab">난이도</span>
       <select id="sLevel"><option value="0">다이얼 자동</option><option value="1">1 (쉬움)</option><option value="2">2</option><option value="3">3</option><option value="4">4 (어려움)</option></select><button id="bLevel">적용</button></div>
     <div class="row"><span class="lab">영업</span>
@@ -83,7 +83,7 @@ input[type=number]{width:60px}
       <button data-c="PING">PING</button><button data-c="GET">상태 요청</button>
       주기 <select id="sStream"><option value="0">끔</option><option value="500">0.5초</option><option value="1000" selected>1초</option><option value="2000">2초</option></select><button id="bStream">적용</button></div>
     <div class="row"><span class="lab">직접</span>
-      <input id="raw" placeholder="예: COIN,2" style="flex:1;min-width:120px"><button id="bRaw">보내기</button></div>
+      <input id="raw" placeholder="예: LEVEL,3" style="flex:1;min-width:120px"><button id="bRaw">보내기</button></div>
     <div class="row"><label><input type="checkbox" id="badCs"> 체크섬 일부러 틀리게 (오류 처리 시연)</label></div>
   </section>
   <section>
@@ -155,7 +155,7 @@ function settle(cmd) { if (pending && (pending.cmd === cmd || cmd === '?')) { cl
 const DIR = { U: '위 ↑', R: '오른쪽 →', D: '아래 ↓', L: '왼쪽 ←' };
 const DIR_PIX = { U: 0, R: 4, D: 8, L: 12 };
 const STATE_KO = { INIT: '초기화', IDLE: '대기', READY: '준비 (START 대기)', SPIN: '회전', SLOW: '감속', RESULT: '결과', OUT: '인출 중' };
-const HINT = { INIT: '통 비우는 중 / 비운 뒤 동전 12개 넣고 START', IDLE: '동전을 넣으면 시작', READY: 'START 로 출발', SPIN: 'START 로 감속', OUT: '멈춤으로 중단' };
+const HINT = { INIT: '통 비우는 중 / 비운 뒤 동전 5개 넣고 START', IDLE: '동전을 넣으면 시작', READY: 'START 로 출발', SPIN: 'START 로 감속', OUT: '멈춤으로 중단' };
 const NAK_KO = { CS: '체크섬', FMT: '형식', LONG: '너무 긴 줄', CMD: '모르는 명령', ARG: '인자 오류', BUSY: '지금 못 함' };
 const MOOD_KO = { COLD: '추움 (파랑·하늘)', MILD: '보통 (빨강·파랑)', HOT: '더움 (주황·빨강)', HUMID: '습함 (청록)' };
 const stat = { game: 0, win: 0, in: 0, out: 0, near: 0 };
@@ -266,7 +266,7 @@ async function connectSerial() {
 
 // ===== 6. 시뮬레이터 : 보드 없이 화면·오류 처리 시험 (펌웨어와 같은 응답) =====
 function simLink() {
-  const s = { st: 'IDLE', cr: 0, sk: 12, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
+  const s = { st: 'IDLE', cr: 0, sk: 5, lv: 2, tg: 'U', ts: 0, auto: 0, gid: 0, t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
   const out = body => setTimeout(() => onLine('$' + body + '*' + cs(body)), 20);
   const sta = () => out(['STA', s.st, s.cr, s.sk, s.lv, s.tg, (40 + Math.random() * 30).toFixed(1), '23.4', '41.0',
     600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop ? 150 : 0) : 0, s.shop, s.shop].join(','));
@@ -281,29 +281,31 @@ function simLink() {
     if (k === 'PING') return out('ACK,PING,' + ((Date.now() - s.t0) / 1000 | 0));
     if (k === 'GET') return sta();
     if (k === 'STREAM') { if (!(n === 0 || (n >= 200 && n <= 5000))) return out('NAK,STREAM,ARG'); s.stream = n; restream(); return out('ACK,STREAM,' + n); }
-    if (k === 'COIN') { const c = n ?? 1; if (!(c >= 1 && c <= 9)) return out('NAK,COIN,ARG'); s.cr += c; s.sk += c; out('ACK,COIN,' + s.cr); out('EVT,COIN,' + c + ',' + s.cr); if (s.st === 'IDLE') s.st = 'READY'; return; }
+    if (k === 'COIN') { const c = n ?? 1; if (c !== 1) return out('NAK,COIN,ARG'); if (s.st !== 'IDLE' || s.cr > 0) return out('NAK,COIN,BUSY'); s.cr = 1; s.sk += 1; out('ACK,COIN,' + s.cr); out('EVT,COIN,' + c + ',' + s.cr); if (s.st === 'IDLE') { s.st = 'READY'; s.tg = 'URDL'[Math.random() * 4 | 0]; } return; }
     if (k === 'LEVEL') { if (n === null || n > 4) return out('NAK,LEVEL,ARG'); if (!idle) return out('NAK,LEVEL,BUSY'); if (n) { s.lv = n; out('EVT,LEVEL,' + n); } return out('ACK,LEVEL,' + n); }
     if (k === 'SHOP') { if (n !== 0 && n !== 1) return out('NAK,SHOP,ARG'); s.shop = n; out('ACK,SHOP,' + n); return out(n ? 'EVT,OPEN' : 'EVT,CLOSE'); }
     if (k === 'START') {
-      if (s.st === 'SPIN') { s.st = 'SLOW'; out('ACK,START'); return; }
+      if (s.st === 'SPIN') { if (Date.now() - s.ts >= 1500) s.st = 'SLOW'; out('ACK,START'); return; }
       if (s.st !== 'READY') return out('NAK,START,BUSY');
       const pay = s.lv >= 3 ? 2 : 1, rig = s.sk < pay;
-      s.cr--; s.st = 'SPIN'; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
-      out('EVT,GAME,' + s.lv + ',' + 'URDL'[Math.random() * 4 | 0]);
-      setTimeout(() => { if (s.st === 'SPIN') s.st = 'SLOW'; }, 4000);
+      s.cr--; s.st = 'SPIN'; s.auto = 0; s.ts = Date.now(); const g = ++s.gid; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
+      out('EVT,GAME,' + s.lv + ',' + 'URDL'[('URDL'.indexOf(s.tg) + 1 + (Math.random() * 3 | 0)) % 4]);
+      setTimeout(() => { if (s.gid === g && s.st === 'SPIN') { s.st = 'SLOW'; s.auto = 1; } }, 10000);
       const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
-        setTimeout(() => { const w = !rig && Math.random() < 0.35; s.st = 'RESULT';
-          out('EVT,RESULT,' + (w ? 'WIN,0,' + pay : 'LOSE,' + (1 + Math.random() * 15 | 0) + ',0'));
+        setTimeout(() => { const fair = !rig && !s.auto, w = fair && Math.random() < [0, 0.5, 0.35, 0.2, 0.08][s.lv]; s.st = 'RESULT';
+          const tp = DIR_PIX[s.tg], close = fair && s.lv < 4 && Math.random() < 0.4;
+          const lp = close ? (tp + (Math.random() < 0.5 ? 1 : 15)) % 16 : (tp + 1 + Math.random() * 15 | 0) % 16;
+          out('EVT,RESULT,' + (w ? 'WIN,' + tp + ',' + pay : 'LOSE,' + lp + ',0'));
           if (w) { [1, 2].slice(0, pay).forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
       return;
     }
-    if (k === 'OUT') { const c = n ?? 12; if (!(c >= 1 && c <= 12)) return out('NAK,OUT,ARG'); if (!idle || !s.sk) return out('NAK,OUT,BUSY');
+    if (k === 'OUT') { const c = n ?? 5; if (!(c >= 1 && c <= 5)) return out('NAK,OUT,ARG'); if (!idle || !s.sk) return out('NAK,OUT,BUSY');
       s.st = 'OUT'; s.out = c; out('ACK,OUT,' + c);
       const t = setInterval(() => { if (s.out > 0 && s.sk > 0) { s.out--; s.sk--; out('EVT,PAY,' + s.sk); }
         if (s.out <= 0 || s.sk <= 0) { clearInterval(t); s.st = s.cr ? 'READY' : 'IDLE'; out('EVT,OUTEND,' + s.sk); } }, 1000);
       return; }
-    if (k === 'STOP') { if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
+    if (k === 'STOP') { if (s.st === 'SPIN' && Date.now() - s.ts >= 1500) { s.st = 'SLOW'; return out('ACK,STOP'); } if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
     out('NAK,' + k + ',CMD');
   }, close: async () => clearInterval(s.timer) };
 }
@@ -312,7 +314,7 @@ function simLink() {
 $('bConn').onclick = async () => { if (link) { await link.close(); link = null; $('bConn').textContent = '연결'; return; } try { await connectSerial(); } catch (e) { log('err', e.message); } };
 $('bSim').onclick = async () => { if (link) await link.close(); link = simLink(); $('bConn').textContent = '연결 끊기'; log('dbg', '시뮬레이터 연결'); };
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => send(b.dataset.c));
-$('bCoin').onclick = () => send('COIN,' + $('nCoin').value);
+$('bCoin').onclick = () => send('COIN');
 $('bOut').onclick = () => send('OUT,' + $('nOut').value);
 $('bLevel').onclick = () => send('LEVEL,' + $('sLevel').value);
 $('bOpen').onclick = () => send('SHOP,1');
