@@ -59,6 +59,7 @@ const bool DEBUG_LOG = false;  // true = 1초마다 튜닝 로그
 const int LED_COUNT = 16;
 
 const int ASSIST[5] = {0, 3, 2, 1, 0};  // 난이도별 보정 칸 수 (1단계 ±3 ~ 4단계 0)
+// 보정 범위를 딱 한 칸 넘긴 판은 금색 칸 바로 옆에 세움 (아슬아슬한 꽝)
 int win_count = 1;  // 난이도 단계 1~4
 int target_pix = 0;  // 도착(금색) 칸 = 켜진 방향 LED 쪽
 bool is_win(int i) {
@@ -1465,6 +1466,14 @@ void loop() {
         left += d;
         Serial.print(F("[ASSIST] "));
         Serial.println(d);
+      } else if (abs(d) == ASSIST[win_count] + 1 && ASSIST[win_count] > 0) {
+        // 보정 범위를 한 칸 넘긴 판 : 금색 칸 바로 앞·뒤 칸에 세워 아깝게 빗나감 (결과는 꽝)
+        int m = d > 0 ? d - 1 : d + 1;
+        if (left + m >= 1) {
+          left += m;
+          Serial.print(F("[CLOSE] "));
+          Serial.println(m);
+        }
       }
       slow_left = left;
       go(SLOW);
