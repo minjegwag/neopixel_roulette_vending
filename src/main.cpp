@@ -1344,9 +1344,9 @@ void loop() {
   ser_sw1 = false;
   if (st == IDLE || st == READY)
     pot_update();  // 도는 중엔 난이도 잠금
-  // 투입 모터가 도는 동안엔 DHT 안 읽음 : 모터 잡음으로 응답이 깨지면 라이브러리가 인터럽트를 끈 채 최대 80ms 기다려
-  // millis·tone 이 같이 멈춤 (= 대기 화면에서 캐롤·흰 공이 잠깐씩 멈칫)
-  dht_update(now, (st == IDLE || st == READY) && (!mel || mel == MEL_CAROL) && !servo_on && mot_pwm == 0);
+  // DHT 는 멜로디(캐롤 포함)·투입 모터·서보가 모두 쉴 때만 읽음 : 읽는 동안 라이브러리가 인터럽트를 끄고,
+  // 응답이 깨지면 최대 80ms 까지 꺼져 millis·tone 이 같이 멈춤 (= 캐롤 끊김·흰 공 멈칫). 손님 있는 동안은 마지막 값 사용
+  dht_update(now, (st == IDLE || st == READY) && !mel && !servo_on && mot_pwm == 0);
 
   // 손님 감지 : 룰렛이 멈춰 있을 때만 150ms 마다
   if ((st == IDLE || st == READY) && now - sonar_t >= 150) {
