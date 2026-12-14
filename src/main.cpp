@@ -982,8 +982,9 @@ void run_cmd(unsigned long now) {
     ser_sw1 = true;
     ack(c);
     pkt_end();
-  } else if (!strcmp(c, "STOP")) {
-    if (init_phase != 3) {
+  } else if (!strcmp(c, "STOP")) {  // 인출 중단, 또는 도는 룰렛 멈추기 (SW1 과 같음)
+    bool spin_stop = init_phase == 0 && st == SPIN && millis() - st_t >= MIN_SPIN_MS;
+    if (init_phase != 3 && !spin_stop) {
       nak(c, "BUSY");
       return;
     }

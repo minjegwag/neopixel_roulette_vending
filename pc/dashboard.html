@@ -303,7 +303,7 @@ function simLink() {
       const t = setInterval(() => { if (s.out > 0 && s.sk > 0) { s.out--; s.sk--; out('EVT,PAY,' + s.sk); }
         if (s.out <= 0 || s.sk <= 0) { clearInterval(t); s.st = s.cr ? 'READY' : 'IDLE'; out('EVT,OUTEND,' + s.sk); } }, 1000);
       return; }
-    if (k === 'STOP') { if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
+    if (k === 'STOP') { if (s.st === 'SPIN') { s.st = 'SLOW'; return out('ACK,STOP'); } if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
     out('NAK,' + k + ',CMD');
   }, close: async () => clearInterval(s.timer) };
 }
