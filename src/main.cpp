@@ -271,7 +271,7 @@ const Note MEL_WISH[] PROGMEM = {
     {587, Q}, {294, Q}, {294, E}, {294, E},            // Christ-mas and a
     {330, Q}, {440, Q}, {370, Q},                      // hap-py new
     {392, Q * 3},                                      // year
-    {0, Q * 6}};                                       // 두 마디 쉬고 처음부터
+    {0, Q}};                                           // 한 박 쉬고 바로 처음부터 (예전 두 마디 쉼은 끊긴 것처럼 들려서 줄임)
 #undef E
 #undef Q
 
