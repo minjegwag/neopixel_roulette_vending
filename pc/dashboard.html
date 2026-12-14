@@ -178,7 +178,7 @@ function onLine(line) {
 function onEvent(k, a) {
   const say = (t, c) => ev(t, c);
   if (k === 'COIN') { stat.in += +a[0]; say('동전 ' + a[0] + '개 투입 → 크레딧 ' + a[1]); }
-  else if (k === 'GAME') { stat.game++; stopPos = null; say('룰렛 출발 (난이도 ' + a[0] + ', 출발 ' + (DIR[a[1]] || a[1]) + ')'); }
+  else if (k === 'GAME') { stat.game++; stopPos = null; say('룰렛 출발 (난이도 ' + a[0] + ', 출발 ' + (DIR[a[1]] || a[1]) + (a[2] ? ', ' + (a[2] === 'CCW' ? '반시계' : '시계') + ' 방향' : '') + ')'); }
   else if (k === 'RESULT') {
     const w = a[0] === 'WIN'; if (w) stat.win++; stopPos = +a[1];
     $('vResult').textContent = w ? '  당첨!' : '  꽝'; $('vResult').className = w ? 'win' : 'lose';
@@ -289,7 +289,7 @@ function simLink() {
       if (s.st !== 'READY') return out('NAK,START,BUSY');
       const pay = [0, 1, 1, 2, 3][s.lv], rig = s.sk < pay;
       s.cr--; s.st = 'SPIN'; s.auto = 0; s.ts = Date.now(); const g = ++s.gid; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
-      out('EVT,GAME,' + s.lv + ',' + 'URDL'[('URDL'.indexOf(s.tg) + 1 + (Math.random() * 3 | 0)) % 4]);
+      out('EVT,GAME,' + s.lv + ',' + 'URDL'[('URDL'.indexOf(s.tg) + 1 + (Math.random() * 3 | 0)) % 4] + ',' + (Math.random() < 0.5 ? 'CW' : 'CCW'));
       setTimeout(() => { if (s.gid === g && s.st === 'SPIN') { s.st = 'SLOW'; s.auto = 1; } }, 10000);
       const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
         setTimeout(() => { const fair = !rig && !s.auto, w = fair && Math.random() < [0, 0.5, 0.35, 0.2, 0.08][s.lv]; s.st = 'RESULT';
