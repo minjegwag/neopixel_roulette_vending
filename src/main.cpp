@@ -445,12 +445,13 @@ int pix_dir(int p) {
 // ── 7. 난이도 다이얼 : 가변저항 4구간 -> 1~4단계 (경계 ±20 여유) ──
 unsigned long pot_t = 0, preview_until = 0;
 unsigned long pot_move_until = 0;  // 다이얼 만지는 중 -> 투입 모터 잠깐 정지
+unsigned long pot_quiet_until = 0;  // 투입 모터 출발·방향 전환(KICK) 직후 -> 다이얼 값이 튀므로 안 읽음
 int pot_ref = -1;
 int pot_raw = -1;
 int level_fix = 0;  // PC LEVEL 명령으로 고정 (0 = 다이얼)
 
 void pot_update() {
-  if (millis() - pot_t < 50)
+  if (millis() - pot_t < 50 || (long)(pot_quiet_until - millis()) > 0)
     return;
   pot_t = millis();
   int raw = 0;
@@ -638,8 +639,10 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 : 출발·정�
   int target = want ? INTAKE_PWM : 0;
   if (mot_pwm != target)
     coin_mute_until = now + COIN_MUTE_DIR;  // 출발·정지 순간만 잠깐 쉼 (미리 올려 둔 동전 놓치지 않게)
-  if (mot_pwm == 0 && target > 0)
+  if (mot_pwm == 0 && target > 0) {
     kick_until = now + KICK_MS;  // 서 있다가 출발 : 처음엔 세게
+    pot_quiet_until = kick_until + 150;
+  }
   mot_pwm = target;  // 출발은 KICK 이 밀어 주므로 바로, 멈출 땐 바로 (다음 동전이 딸려 들어가지 않게)
 
   // 걸림 방지 : 정방향 3초 -> 역 0.4초, 바꿀 때마다 0.1초 정지
@@ -653,12 +656,14 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 : 출발·정�
     gap_until = now + DIR_GAP_MS;
     kick_until = gap_until + KICK_MS;
     coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
+    pot_quiet_until = kick_until + 150;
   } else if (mot_rev && now - dir_t >= JAM_REV_MS + DIR_GAP_MS) {
     mot_rev = false;
     dir_t = now;
     gap_until = now + DIR_GAP_MS;
     kick_until = gap_until + KICK_MS;
     coin_mute_until = now + DIR_GAP_MS + COIN_MUTE_DIR;
+    pot_quiet_until = kick_until + 150;
   }
   bool gap = (long)(gap_until - now) > 0;
   digitalWrite(MOTOR_IN1, mot_pwm > 0 && !mot_rev && !gap ? HIGH : LOW);
