@@ -578,8 +578,10 @@ void dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 �
   dht_t = now;
   float h = dht.readHumidity();
   float t = dht.readTemperature();
-  if (isnan(h) || isnan(t))
+  if (isnan(h) || isnan(t)) {
+    Serial.println(F("[DHT] read fail"));
     return;
+  }
   rh = h + (damp_test ? 30 : 0);
   temp_c = t;
   if (!damp && rh >= DAMP_ON) {
@@ -1343,7 +1345,9 @@ void loop() {
   ser_sw1 = false;
   if (st == IDLE || st == READY)
     pot_update();  // 도는 중엔 난이도 잠금
-  dht_update(now, (st == IDLE || st == READY) && (!mel || mel == MEL_CAROL) && !servo_on);
+  // 투입 모터가 도는 동안엔 DHT 안 읽음 : 모터 잡음으로 응답이 깨지면 라이브러리가 인터럽트를 끈 채 최대 80ms 기다려
+  // millis·tone 이 같이 멈춤 (= 대기 화면에서 캐롤·흰 공이 잠깐씩 멈칫)
+  dht_update(now, (st == IDLE || st == READY) && (!mel || mel == MEL_CAROL) && !servo_on && mot_pwm == 0);
 
   // 손님 감지 : 룰렛이 멈춰 있을 때만 150ms 마다
   if ((st == IDLE || st == READY) && now - sonar_t >= 150) {
