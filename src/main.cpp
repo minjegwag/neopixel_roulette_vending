@@ -323,15 +323,15 @@ void tick(unsigned int hz) {  // 룰렛 한 칸 틱 (멜로디 없을 때만)
 }
 
 // ── 4. SW1 : PCINT20 핀 변화 인터럽트 (3차시) ──
-// ISR 은 "바뀜" 플래그만 세우고, 40ms 유지 확인(디바운스)은 loop 의 sw1_pressed() 가 한다
+// ISR 은 "바뀜" 플래그만 세우고, 확인(디바운스)은 loop 의 sw1_pressed() 가 1ms 마다 읽어 카운터로 한다
 volatile bool sw1_irq = false;
 ISR(PCINT2_vect) {
   sw1_irq = true;
 }
 
 int sw1_last = HIGH;  // 확정된 버튼 상태
-int sw1_raw = HIGH;  // 마지막으로 읽은 핀 값
-unsigned long sw1_t = 0;  // 핀 값이 마지막으로 바뀐 시각
+byte sw1_cnt = 0;  // 확정 상태와 다른 값을 읽은 횟수 (같으면 1 감소) -> 20 이면 바뀐 걸로 확정
+unsigned long sw1_t = 0;
 bool sw1_check = false;
 bool sw1_pressed() {  // 눌린 순간이면 true
   if (sw1_irq) {
@@ -342,18 +342,24 @@ bool sw1_pressed() {  // 눌린 순간이면 true
   }
   if (!sw1_check)
     return false;
+  unsigned long now = millis();
+  if (now == sw1_t)  // 1ms 에 한 번만 읽기
+    return false;
+  sw1_t = now;
   int raw = (PIND & (1 << PIND4)) ? HIGH : LOW;
-  // 타이머는 핀 값이 실제로 바뀔 때만 다시 잰다 (잡음 인터럽트가 와도 안 늘어남 -> 떼는 것도 확실히 인식)
-  if (raw != sw1_raw) {
-    sw1_raw = raw;
-    sw1_t = millis();
+  // 잡음 한두 번은 카운터가 조금 올랐다 다시 내려가서 무시됨. 계속 다른 값이어야 20 에 도달
+  if (raw != sw1_last)
+    sw1_cnt++;
+  else if (sw1_cnt > 0)
+    sw1_cnt--;
+  if (sw1_cnt == 0) {
+    sw1_check = false;  // 원래 상태 그대로 = 잡음이었음
     return false;
   }
-  if (millis() - sw1_t < 40)
+  if (sw1_cnt < 20)
     return false;
-  sw1_check = false;  // 40ms 같은 값 = 안정
-  if (raw == sw1_last)
-    return false;
+  sw1_cnt = 0;
+  sw1_check = false;
   sw1_last = raw;
   return raw == LOW;
 }
@@ -1185,7 +1191,7 @@ void setup() {
   }
   delay(50);
   bool refill = INIT_ON_BOOT || digitalRead(SW1_PIN) == LOW;
-  sw1_last = sw1_raw = digitalRead(SW1_PIN);
+  sw1_last = digitalRead(SW1_PIN);
 
   // SW1 핀 변화 인터럽트 : PCMSK2 에서 D4 만, PCICR 에서 그룹 2 허용
   PCMSK2 |= (1 << PCINT20);
