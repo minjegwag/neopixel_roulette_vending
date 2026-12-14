@@ -571,15 +571,15 @@ float temp_c = NAN, rh = NAN;
 bool damp = false, damp_test = false;
 unsigned long dht_t = 0;
 
-void dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 경고 켜고 끄기
+bool dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 경고 켜고 끄기, 읽기 성공하면 true
   if (!quiet || now - dht_t < DHT_MS)
-    return;
+    return false;
   dht_t = now;
   float h = dht.readHumidity();
   float t = dht.readTemperature();
   if (isnan(h) || isnan(t)) {
     Serial.println(F("[DHT] read fail"));
-    return;
+    return false;
   }
   rh = h + (damp_test ? 30 : 0);
   temp_c = t;
@@ -600,6 +600,7 @@ void dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 �
     pkt_float(rh);
     pkt_end();
   }
+  return true;
 }
 
 uint32_t temp_color(int div) {  // 대기 화면 온도 색 : 18도 파랑 ~ 30도 주황
@@ -746,7 +747,7 @@ const unsigned long COIN_FX_MS = 1400;  // 동전 투입 이펙트 (이 동안 S
 unsigned long coin_fx_t = 0;
 bool coin_fx = false;
 int credits = 0, pos = 0, slow_left = 0;  // pos = 공 칸, slow_left = 감속 후 남은 칸
-bool res_dht = false;  // 이번 결과 화면에서 온습도 읽었나
+byte res_dht = 0;  // 이번 결과 화면 온습도 : 0 아직, 1 한 번 실패(재시도 대기), 2 끝
 int spin_dir = 1;  // 공 도는 방향 : 1 = 시계, -1 = 반시계 (판마다 랜덤)
 unsigned int step_ms = START_MS;
 bool near = false, win = false;
@@ -1580,7 +1581,7 @@ void loop() {
           pkt_int(pos);
           pkt_int(win ? pay_n : 0);  // 배출 개수
           pkt_end();
-          res_dht = false;
+          res_dht = 0;
           go(RESULT);
         }
       }
@@ -1602,13 +1603,15 @@ void loop() {
       }
       ring_show();
     }
-    // 결과 멜로디·배출이 끝난 조용한 틈에 온습도 한 번 (손님이 계속 있으면 여기서만 갱신됨)
-    if (!res_dht && !mel && ds == D_IDLE) {
-      res_dht = true;
-      dht_t = now - DHT_MS;
-      dht_update(now, true);
+    // 결과 멜로디·배출·서보가 끝난 조용한 틈에 온습도 읽기 (손님이 계속 있으면 여기서만 갱신됨)
+    // 실패하면 2.5초 뒤 한 번 더 (DHT22 는 2초 안에 다시 못 읽음), 그동안 결과 화면 유지
+    if (res_dht < 2 && !mel && ds == D_IDLE && !servo_on) {
+      if (res_dht == 0)
+        dht_t = now - DHT_MS;
+      if (now - dht_t >= DHT_MS)
+        res_dht = dht_update(now, true) ? 2 : res_dht + 1;
     }
-    if (now - st_t > 3500 && !mel && ds == D_IDLE)
+    if (now - st_t > 3500 && !mel && ds == D_IDLE && res_dht != 1)
       go(credits > 0 ? READY : IDLE);
     break;
   }
