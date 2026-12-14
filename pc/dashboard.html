@@ -287,7 +287,7 @@ function simLink() {
     if (k === 'START') {
       if (s.st === 'SPIN') { if (Date.now() - s.ts >= 1500) s.st = 'SLOW'; out('ACK,START'); return; }
       if (s.st !== 'READY') return out('NAK,START,BUSY');
-      const pay = s.lv >= 3 ? 2 : 1, rig = s.sk < pay;
+      const pay = [0, 1, 1, 2, 3][s.lv], rig = s.sk < pay;
       s.cr--; s.st = 'SPIN'; s.auto = 0; s.ts = Date.now(); const g = ++s.gid; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
       out('EVT,GAME,' + s.lv + ',' + 'URDL'[('URDL'.indexOf(s.tg) + 1 + (Math.random() * 3 | 0)) % 4]);
       setTimeout(() => { if (s.gid === g && s.st === 'SPIN') { s.st = 'SLOW'; s.auto = 1; } }, 10000);
@@ -296,7 +296,7 @@ function simLink() {
           const tp = DIR_PIX[s.tg], close = fair && s.lv < 4 && Math.random() < 0.4;
           const lp = close ? (tp + (Math.random() < 0.5 ? 1 : 15)) % 16 : (tp + 1 + Math.random() * 15 | 0) % 16;
           out('EVT,RESULT,' + (w ? 'WIN,' + tp + ',' + pay : 'LOSE,' + lp + ',0'));
-          if (w) { [1, 2].slice(0, pay).forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
+          if (w) { [1, 2, 3].slice(0, pay).forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
       return;
     }
