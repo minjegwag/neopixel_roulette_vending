@@ -475,7 +475,7 @@ void pot_update() {
     pot_hits = 0;
   if (level_fix)
     return;
-  // 단계 경계 ±20 밖으로 4번 연속(200ms) 나가야 단계 바뀜 (투입 모터 잡음으로 다이얼 값이 튀어 대기 화면이 미리보기로 바뀌고 삑이 캐롤을 끊던 것 막기)
+  // 단계 경계 ±20 밖으로 4번 연속(200ms) 나가야 단계 바뀜 (투입 모터 잡음으로 다이얼 값이 튀어 단계가 저절로 바뀌던 것 막기)
   static byte lv_hits = 0;
   int lo = (win_count - 1) * 256, hi = win_count * 256;
   if (raw >= lo - 20 && raw < hi + 20) {
@@ -487,8 +487,7 @@ void pot_update() {
   lv_hits = 0;
   win_count = raw / 256 + 1;
   preview_until = millis() + 1500;
-  if (!mel)  // 멜로디(캐롤) 중이면 삑 생략 (음이 끊기지 않게)
-    tone(BUZZER_PIN, 600 + win_count * 200, 40);
+  tone(BUZZER_PIN, 600 + win_count * 200, 40);  // 단계 삑 (캐롤 중에도)
   Serial.print(F("[LEVEL] win slots="));
   Serial.println(win_count);
   evt_begin("LEVEL");
