@@ -325,7 +325,7 @@ $('raw').onkeydown = e => { if (e.key === 'Enter') $('bRaw').click(); };
 $('bClr').onclick = () => { $('log').textContent = ''; };
 $('bSave').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([logText.join('\n')], { type: 'text/plain' }));
+  a.href = URL.createObjectURL(new Blob(['\uFEFF' + logText.join('\r\n')], { type: 'text/plain;charset=utf-8' }));
   a.download = 'roulette_log_' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.txt'; a.click();
 };
 </script>

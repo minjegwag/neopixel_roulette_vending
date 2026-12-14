@@ -139,6 +139,7 @@ const int COIN_DROP = 60;  // CDS 가 기준보다 이만큼 떨어지면 동전
 const float NEAR_CM = 50.0;  // 손님 왔다 = 이 안으로 들어옴
 const float GONE_CM = 70.0;  // 손님 갔다 = 이 밖(또는 측정 실패)이 GONE_MS 동안 계속
 const unsigned long GONE_MS = 1000;  // 50~70cm 사이는 그대로 둬서 경계에서 NEAR/GONE 이 깜빡이지 않게
+const unsigned long SONAR_FAIL_MS = 3000;  // 측정 실패(-1)는 3초 넘게 이어져야 "없음"으로 봄 (모터 도는 중 실패가 잦음)
 const unsigned long STAY_MS = 6000;  // 손님이 떠나도 바퀴·캐롤 6초 더
 const unsigned long AWAY_MS = 30000;  // 동전 넣고 떠난 뒤 30초면 크레딧 비움
 const float COLD_C = 18.0, HOT_C = 26.0;  // 손님 있을 때 링 배경색 구간
@@ -571,15 +572,15 @@ float temp_c = NAN, rh = NAN;
 bool damp = false, damp_test = false;
 unsigned long dht_t = 0;
 
-void dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 경고 켜고 끄기
+bool dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 경고 켜고 끄기, 읽기 성공하면 true
   if (!quiet || now - dht_t < DHT_MS)
-    return;
+    return false;
   dht_t = now;
   float h = dht.readHumidity();
   float t = dht.readTemperature();
   if (isnan(h) || isnan(t)) {
     Serial.println(F("[DHT] read fail"));
-    return;
+    return false;
   }
   rh = h + (damp_test ? 30 : 0);
   temp_c = t;
@@ -600,6 +601,14 @@ void dht_update(unsigned long now, bool quiet) {  // 온습도 읽기 + 결로 �
     pkt_float(rh);
     pkt_end();
   }
+  return true;
+}
+
+void dht_log() {  // 마지막으로 읽은 온습도 한 줄
+  Serial.print(F("[DHT] t="));
+  Serial.print(temp_c, 1);
+  Serial.print(F(" rh="));
+  Serial.println(rh, 1);
 }
 
 uint32_t temp_color(int div) {  // 대기 화면 온도 색 : 18도 파랑 ~ 30도 주황
@@ -746,6 +755,8 @@ const unsigned long COIN_FX_MS = 1400;  // 동전 투입 이펙트 (이 동안 S
 unsigned long coin_fx_t = 0;
 bool coin_fx = false;
 int credits = 0, pos = 0, slow_left = 0;  // pos = 공 칸, slow_left = 감속 후 남은 칸
+byte res_dht = 0;  // 이번 결과 화면 온습도 : 0 아직, 1 한 번 실패(재시도 대기), 2 끝
+unsigned long res_quiet_t = 0;  // 결과 화면에서 멜로디·배출·서보가 모두 쉬기 시작한 시각
 int spin_dir = 1;  // 공 도는 방향 : 1 = 시계, -1 = 반시계 (판마다 랜덤)
 unsigned int step_ms = START_MS;
 bool near = false, win = false;
@@ -1227,6 +1238,17 @@ void setup() {
   delay(600);
   servo_detach();
 
+  // 첫 온습도는 켤 때 꼭 읽어 둠 (DHT22 는 켜고 1초 뒤부터 응답, 손님이 오면 캐롤·모터 때문에 한동안 안 읽음)
+  delay(400);
+  for (int k = 0; k < 2 && isnan(temp_c); k++) {
+    if (k > 0)
+      delay(2000);  // 라이브러리 최소 간격 2초
+    dht_t = millis() - DHT_MS;
+    dht_update(millis(), true);
+  }
+  if (!isnan(temp_c))
+    dht_log();
+
   delay(100);
   cds_base16 = (long)analogRead(CDS_PIN) * 16;
   win_count = (1023 - analogRead(POT_PIN)) / 256 + 1;
@@ -1349,11 +1371,15 @@ void loop() {
   // 손님 감지 : 룰렛이 멈춰 있을 때만 150ms 마다
   if ((st == IDLE || st == READY) && now - sonar_t >= 150) {
     static unsigned long close_t = 0;  // 마지막으로 70cm 안에 보인 시각
+    static unsigned long seen_t = 0;   // 마지막으로 측정에 성공한 시각
     if (now - sonar_t > 500)  // 룰렛 도는 동안 쉬었으면 다시 1초 기다려 줌
-      close_t = now;
+      close_t = seen_t = now;
     sonar_t = now;
     dist = read_distance();
-    if (dist > 0 && dist < GONE_CM)
+    if (dist > 0)
+      seen_t = now;
+    // 70cm 안이거나, 잠깐(3초 미만) 측정 실패면 아직 손님 있음
+    if ((dist > 0 && dist < GONE_CM) || (dist <= 0 && now - seen_t < SONAR_FAIL_MS))
       close_t = now;
     bool n = near;
     if (!near && dist > 0 && dist <= NEAR_CM)
@@ -1564,6 +1590,8 @@ void loop() {
           pkt_int(pos);
           pkt_int(win ? pay_n : 0);  // 배출 개수
           pkt_end();
+          res_dht = 0;
+          res_quiet_t = now;
           go(RESULT);
         }
       }
@@ -1585,7 +1613,21 @@ void loop() {
       }
       ring_show();
     }
-    if (now - st_t > 3500 && !mel && ds == D_IDLE)
+    // 결과 멜로디·배출·서보가 끝나고 1초 더 조용하면 온습도 읽기 (손님이 계속 있으면 여기서만 갱신됨)
+    // 실패하면 2.5초 뒤 한 번 더 (DHT22 는 2초 안에 다시 못 읽음), 읽기가 끝날 때까지 결과 화면 유지
+    if (mel || ds != D_IDLE || servo_on)
+      res_quiet_t = now;
+    if (res_dht < 2 && now - res_quiet_t >= 1000) {
+      if (res_dht == 0)
+        dht_t = now - DHT_MS;
+      if (now - dht_t >= DHT_MS) {
+        bool ok = dht_update(now, true);
+        if (ok)
+          dht_log();
+        res_dht = ok ? 2 : res_dht + 1;
+      }
+    }
+    if (now - st_t > 3500 && !mel && ds == D_IDLE && res_dht == 2)
       go(credits > 0 ? READY : IDLE);
     break;
   }
