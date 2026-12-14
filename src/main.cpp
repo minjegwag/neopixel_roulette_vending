@@ -5,7 +5,7 @@
   핀
     D2 NeoPixel 링 16칸 RGBW   D3 수동 부저(Timer2 tone)   D4 SW1 (PCINT20 핀 변화 인터럽트)
     D5 TB6612 PWMA(Timer0 PWM) D6 AIN1  D7 AIN2 -> N20 투입 바퀴
-    D8~D11 방향 LED 위·오른쪽·아래·왼쪽 (Active Low)   D12 릴레이 IN (영업 스위치)
+    D8 ↑ D9 → D10 ← D11 ↓ 방향 LED (Active Low)   D12 릴레이 IN (영업 스위치)
     A0 서보 SG90 (Timer1)   A1 가변저항(난이도)   A2 CDS(동전 감지)   A3 DHT22   A4 Trig  A5 Echo
     경사로 조명 LED 는 UNO 5V-220옴-LED-GND 직결이라 항상 켜짐. 릴레이는 투입 모터 VM 만 끊는다
 
@@ -47,8 +47,7 @@ const bool HAS_RELAY = true;  // 부품 유무 플래그
 const unsigned long RELAY_HOLD_MS = 3000;  // 릴레이 바꾼 뒤 최소 유지 (접점 보호)
 const bool HAS_MOTOR = true;
 const bool FREE_PLAY = false;  // true = 동전 없이 시험
-const int DIR_LEDS[4] = {8, 9, 10,  // 위 오른쪽 아래 왼쪽 (시계방향)
-                         11};
+const int DIR_LEDS[4] = {8, 9, 11, 10};  // 위 오른쪽 아래 왼쪽 (실물 배선: D11 = 아래, D10 = 왼쪽)
 const int STOCK_FULL = 5;  // 리필 개수
 const int PAYOUT[5] = {0, 1, 1, 2, 2};  // 난이도별 당첨 반환 개수 (1·2단계 1개, 3·4단계 2개)
 const int EMPTY_N = STOCK_FULL + 3;  // 켤 때 통 비우기 배출 횟수

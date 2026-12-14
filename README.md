@@ -11,7 +11,7 @@
 | D3 | 수동 부저 (Timer2 tone) | 6차시 |
 | D4 | SW1 START (INPUT_PULLUP, PCINT20 핀 변화 인터럽트) | 2·3차시 |
 | D5 / D6 / D7 | TB6612 PWMA / AIN1 / AIN2 → N20 투입 바퀴 | 11차시 |
-| D8~D11 | 방향 LED 위·오른쪽·아래·왼쪽 (Active Low) | 1차시 |
+| D8 / D9 / D10 / D11 | 방향 LED 위 / 오른쪽 / 왼쪽 / 아래 (Active Low) | 1차시 |
 | D12 | 릴레이 IN (영업 스위치, 점퍼 H) | 12차시 |
 | A0 | 서보 SG90 (Timer1 CTC 펄스) | 10차시 |
 | A1 | 가변저항 (난이도 1~4) | 5차시 |
