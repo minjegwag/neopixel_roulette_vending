@@ -548,11 +548,12 @@ void dispense_update() {  // loop 마다 : 기다린 시간이 되면 다음 단
       servo_write(ANG_DROP);
       ds = D_OUT;
       ds_wait = DROP_WAIT;
-    } else
+    } else {
       ds = D_REST;
+      ds_wait = 100;  // 이미 통 아래에서 기다렸으니 바로 서보 끄고 동전 감지 재개
+    }
   } else {
-    servo_detach();
-    coin_mute_until = now + 300;
+    servo_detach();  // 배출 끝 : 동전 감지 바로 다시 (쉼 없음)
     ds = D_IDLE;
   }
 }
@@ -620,7 +621,7 @@ bool mot_rev = false;
 unsigned long dir_t = 0;
 unsigned long gap_until = 0;
 unsigned long kick_until = 0;
-void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표까지 서서히
+void motor_update(unsigned long now, bool want) {  // 20ms 마다 : 출발·정지는 바로, 걸림 방지 역회전
   if (!HAS_MOTOR || now - mot_t < 20)
     return;
   mot_t = now;
@@ -628,13 +629,10 @@ void motor_update(unsigned long now, bool want) {  // 20ms 마다 PWM 을 목표
     want = true;
   int target = want ? INTAKE_PWM : 0;
   if (mot_pwm != target)
-    coin_mute_until = now + 300;
+    coin_mute_until = now + COIN_MUTE_DIR;  // 출발·정지 순간만 잠깐 쉼 (미리 올려 둔 동전 놓치지 않게)
   if (mot_pwm == 0 && target > 0)
     kick_until = now + KICK_MS;  // 서 있다가 출발 : 처음엔 세게
-  if (mot_pwm < target)
-    mot_pwm = min(mot_pwm + 10, target);
-  else if (mot_pwm > target)
-    mot_pwm = target;  // 멈출 땐 바로 (동전 들어오면 다음 동전이 딸려 들어가지 않게)
+  mot_pwm = target;  // 출발은 KICK 이 밀어 주므로 바로, 멈출 땐 바로 (다음 동전이 딸려 들어가지 않게)
 
   // 걸림 방지 : 정방향 3초 -> 역 0.4초, 바꿀 때마다 0.1초 정지
   if (mot_pwm == 0) {
@@ -1251,13 +1249,14 @@ void loop() {
   }
   // 릴레이는 PC 영업 명령으로만
   relay_update(shop_on);
-  // 투입 바퀴 조건 : 손님(떠나고 6초까지) + 다이얼 안 만짐 + 룰렛 쉼 + 영업 중 + 크레딧 0
+  // 투입 바퀴 조건 : 손님(떠나고 6초까지) + 다이얼 안 만짐 + 룰렛 쉼 + 영업 중 + 크레딧 0 + 배출 안 함
   // (동전 1개 들어오면 판이 끝날 때까지 멈춤 = 추가 투입 차단)
   bool m_person = near || (near_t && now - near_t < STAY_MS);
   bool m_pot = (long)(pot_move_until - now) > 0;
   bool m_state = st == IDLE || st == READY;
   bool m_open = shop_on && (open_state || !HAS_RELAY) && credits == 0;
-  bool m_want = m_person && !m_pot && m_state && m_open;
+  bool m_servo = ds != D_IDLE;  // 배출·흔들기 중엔 동전 감지가 쉬니까 바퀴도 멈춤 (그사이 동전 먹힘 방지)
+  bool m_want = m_person && !m_pot && m_state && m_open && !m_servo;
   static bool m_last = false;
   if (m_want != m_last) {
     m_last = m_want;
@@ -1267,6 +1266,7 @@ void loop() {
       if (m_pot) Serial.print(F(" pot"));
       if (!m_state) Serial.print(F(" spinning"));
       if (!m_open) Serial.print(F(" coin in/closed"));
+      if (m_servo) Serial.print(F(" servo"));
     }
     Serial.print(F("  dist="));
     Serial.println(dist, 1);
