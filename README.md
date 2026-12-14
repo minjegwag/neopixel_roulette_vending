@@ -62,6 +62,10 @@ PlatformIO: `pio run -t upload`, 모니터 `pio device monitor -b 9600`.
 
 시리얼 모니터용 텍스트 명령(Enter): `coin` 동전 1개, `out` 인출, `s` SW1, `p` 1개 배출, `j` 원판 흔들기, `m` 투입 바퀴 2초, `h`/`o`/`x` 서보 원위치/배출/끄기, `f`/`e` 재고 5/0, `d` 습도 +30 시험, `r` 링 4방향 확인 (`<` `>` 오프셋, `v` 좌우 반전). 대시보드와 동시에 열 수 없다 (포트 하나).
 
+## 3D 기구
+
+[hardware/](hardware/) : OpenSCAD 원본 `roulette.scad` 하나에 부품 전부 (`-D PART="이름"` 으로 부품별 출력, `export.sh` 로 STL 일괄), 출력한 STL (`stl/`), 출력 주문서 (`print_order.md`), 설계 메모 (`README.md`). 흰색 PLA 19개 + 빨강 3개, 나사 대신 프린트 핀.
+
 ## 회로도
 
 [docs/schematic.png](docs/schematic.png) (KiCad 원본 `docs/schematic.kicad_sch`)
