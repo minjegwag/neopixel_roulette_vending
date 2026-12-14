@@ -327,8 +327,9 @@ ISR(PCINT2_vect) {
   sw1_irq = true;
 }
 
-int sw1_last = HIGH;
-unsigned long sw1_t = 0;
+int sw1_last = HIGH;  // 확정된 버튼 상태
+int sw1_raw = HIGH;  // 마지막으로 읽은 핀 값
+unsigned long sw1_t = 0;  // 핀 값이 마지막으로 바뀐 시각
 bool sw1_check = false;
 bool sw1_pressed() {  // 눌린 순간이면 true
   if (sw1_irq) {
@@ -336,20 +337,23 @@ bool sw1_pressed() {  // 눌린 순간이면 true
     sw1_irq = false;
     interrupts();
     sw1_check = true;
-    sw1_t = millis();
   }
   if (!sw1_check)
     return false;
-  int now = (PIND & (1 << PIND4)) ? HIGH : LOW;
-  if (now == sw1_last) {
-    sw1_check = false;
+  int raw = (PIND & (1 << PIND4)) ? HIGH : LOW;
+  // 타이머는 핀 값이 실제로 바뀔 때만 다시 잰다 (잡음 인터럽트가 와도 안 늘어남 -> 떼는 것도 확실히 인식)
+  if (raw != sw1_raw) {
+    sw1_raw = raw;
+    sw1_t = millis();
     return false;
   }
   if (millis() - sw1_t < 40)
     return false;
-  sw1_last = now;
-  sw1_check = false;
-  return now == LOW;
+  sw1_check = false;  // 40ms 같은 값 = 안정
+  if (raw == sw1_last)
+    return false;
+  sw1_last = raw;
+  return raw == LOW;
 }
 bool ser_sw1 = false;  // PC START / 시리얼 s 로 누른 SW1
 
@@ -1179,7 +1183,7 @@ void setup() {
   }
   delay(50);
   bool refill = INIT_ON_BOOT || digitalRead(SW1_PIN) == LOW;
-  sw1_last = digitalRead(SW1_PIN);
+  sw1_last = sw1_raw = digitalRead(SW1_PIN);
 
   // SW1 핀 변화 인터럽트 : PCMSK2 에서 D4 만, PCICR 에서 그룹 2 허용
   PCMSK2 |= (1 << PCINT20);
