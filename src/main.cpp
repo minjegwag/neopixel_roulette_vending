@@ -809,27 +809,15 @@ bool is_cmd(const char* w) {
 bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평소 FSM 건너뜀)
   if (init_phase == 0)
     return false;
-  coin_mute_until = now + 300;
-  static bool init_skip = false;
-  // 비우는 중 SW1 = 지금 동전까지만 내고 재고 가득으로
-  if (init_phase == 1 && !init_skip && (sw1_pressed() || ser_sw1)) {
+  if (init_phase != 2)  // 리필 대기(2)는 투입구로 넣는 동전을 세야 하므로 감지 켬
+    coin_mute_until = now + 300;
+  // 비우는 중 SW1 = 지금 동전까지만 내고 리필 대기로 (바로 메인으로 넘어가지 않음)
+  if (init_phase == 1 && (sw1_pressed() || ser_sw1)) {
     ser_sw1 = false;
-    init_skip = true;
-    if (disp_left > 1)
+    if (disp_left > 1) {
       disp_left = 1;
-    Serial.println(F("[INIT] skip -> main"));
-  }
-  if (init_phase == 1 && init_skip && ds == D_IDLE) {
-    init_skip = false;
-    init_phase = 0;
-    stock_set(STOCK_FULL);
-    PLAY(MEL_FILL);
-    Serial.print(F("[FILL] stock="));
-    Serial.println(stock);
-    evt_begin("FILL");
-    pkt_int(stock);
-    pkt_end();
-    return false;
+      Serial.println(F("[INIT] skip -> refill"));
+    }
   }
   if (init_phase == 1 && ds == D_IDLE) {
     stock_set(0);
@@ -837,7 +825,7 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
     PLAY(MEL_HELLO);
     Serial.print(F("[INIT] empty. put "));
     Serial.print(STOCK_FULL);
-    Serial.println(F(" coins in the hopper, then press SW1"));
+    Serial.println(F(" coins in the intake, then press SW1"));
   }
   // 인출 : 빨간 점 3개 회전, SW1/STOP 이면 지금 동전까지
   if (init_phase == 3) {
@@ -865,8 +853,17 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
       pkt_end();
     }
   }
-  // 리필 대기 : 흰색 깜빡, SW1 = 재고 가득
+  // 리필 대기 : 흰색 깜빡 + 투입 바퀴 돎. 투입구로 넣은 동전을 세서 재고로 (크레딧 아님), SW1 = 끝
   if (init_phase == 2) {
+    if (coin_check()) {
+      stock_set(stock + 1);
+      PLAY(MEL_COIN);
+      shake();
+      Serial.print(F("[REFILL] "));
+      Serial.print(stock);
+      Serial.print('/');
+      Serial.println(STOCK_FULL);
+    }
     draw_dirs((now / 300) % 2 ? 0x0F : 0);
     if (now - frame_t >= 30) {
       frame_t = now;
@@ -877,7 +874,8 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
     }
     if (sw1_pressed() || ser_sw1) {
       ser_sw1 = false;
-      stock_set(STOCK_FULL);
+      if (stock == 0)  // 하나도 못 셌으면 통에 직접 채운 걸로 보고 가득
+        stock_set(STOCK_FULL);
       init_phase = 0;
       PLAY(MEL_FILL);
       Serial.print(F("[FILL] stock="));
@@ -1262,8 +1260,9 @@ void loop() {
   serial_poll(now);
   melody_update();
   dispense_update();
-  if (init_update(now)) {  // 초기화·인출 중 : 바퀴·캐롤 끄고 아래 게임 FSM 건너뜀
-    motor_update(now, false);
+  if (init_update(now)) {  // 초기화·인출 중 : 캐롤 끄고 아래 게임 FSM 건너뜀. 바퀴는 리필 대기 때만
+    relay_update(shop_on);
+    motor_update(now, init_phase == 2 && ds == D_IDLE && shop_on);
     if (mel == MEL_CAROL) {
       mel = NULL;
       noTone(BUZZER_PIN);
