@@ -875,8 +875,6 @@ bool init_update(unsigned long now) {  // 초기화·인출 중이면 true (평�
     }
     if (sw1_pressed() || ser_sw1) {
       ser_sw1 = false;
-      if (stock == 0)  // 하나도 못 셌으면 통에 직접 채운 걸로 보고 가득
-        stock_set(STOCK_FULL);
       init_phase = 0;
       PLAY(MEL_FILL);
       Serial.print(F("[FILL] stock="));
