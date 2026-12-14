@@ -24,47 +24,47 @@
 #include <DHT.h>
 
 // ── 핀 ─────────────────────────────────────────
-const int NEO_PIN = 2;
-const int BUZZER_PIN = 3;
+const int NEO_PIN = 2;  // NeoPixel 링 DIN
+const int BUZZER_PIN = 3;  // 수동 부저 (tone = Timer2)
 const int SW1_PIN = 4;  // INPUT_PULLUP, 누르면 LOW
 const int MOTOR_PWM = 5;  // D5/D6 만 Timer0 PWM (Timer1 = 서보, Timer2 = tone)
 
-const int MOTOR_IN1 = 6;
-const int MOTOR_IN2 = 7;
+const int MOTOR_IN1 = 6;  // TB6612 AIN1 (정방향)
+const int MOTOR_IN2 = 7;  // TB6612 AIN2 (역방향)
 const bool HAS_REVERSE = true;  // AIN2 로 역회전 가능
 const unsigned long JAM_FWD_MS = 3000;  // 정방향 3초마다
 const unsigned long JAM_REV_MS = 400;  // 0.4초 역회전 = 걸린 동전 빼기
 const unsigned long DIR_GAP_MS = 100;  // 방향 바꿀 때 잠깐 정지 (H브리지 보호)
 // 방향이 바뀌는 순간 앞뒤만 동전 감지 쉼 (예전엔 역회전 내내 + 0.3초 = 3.6초 중 약 0.9초를 못 봐서 동전을 놓침)
-const unsigned long COIN_MUTE_DIR = 80;
-const int RELAY_PIN = 12;
+const unsigned long COIN_MUTE_DIR = 80;  // 바퀴 출발·정지·방향 전환 순간 CDS 안 보는 시간(ms)
+const int RELAY_PIN = 12;  // 영업 릴레이 IN (NO -> 투입 모터 VM)
 const int RELAY_ON = HIGH, RELAY_OFF = LOW;  // 점퍼 H : HIGH = ON
 
-const int POT_PIN = A1;
-const int CDS_PIN = A2;
-const int DHT_PIN = A3;
-const int TRIG_PIN = A4;
-const int ECHO_PIN = A5;
+const int POT_PIN = A1;  // 난이도 다이얼 (가변저항)
+const int CDS_PIN = A2;  // 동전 감지 CDS (가려지면 값 변화)
+const int DHT_PIN = A3;  // DHT22 온습도
+const int TRIG_PIN = A4;  // 초음파 Trig
+const int ECHO_PIN = A5;  // 초음파 Echo
 const bool HAS_RELAY = true;  // 부품 유무 플래그
 const unsigned long RELAY_HOLD_MS = 3000;  // 릴레이 바꾼 뒤 최소 유지 (접점 보호)
-const bool HAS_MOTOR = true;
+const bool HAS_MOTOR = true;  // 투입 바퀴(DC 모터) 사용
 const bool FREE_PLAY = false;  // true = 동전 없이 시험
 const int DIR_LEDS[4] = {8, 9, 11, 10};  // 위 오른쪽 아래 왼쪽 (실물 배선: D11 = 아래, D10 = 왼쪽)
 const int STOCK_FULL = 5;  // 리필 개수
 const int PAYOUT[5] = {0, 1, 1, 2, 3};  // 난이도별 당첨 반환 개수 (1·2단계 1개, 3단계 2개, 4단계 3개)
 const int EMPTY_N = STOCK_FULL + 3;  // 켤 때 통 비우기 배출 횟수
 const bool INIT_ON_BOOT = true;  // 켤 때마다 통 비우기 -> 리필
-const int WITHDRAW_MAX = STOCK_FULL;
+const int WITHDRAW_MAX = STOCK_FULL;  // $OUT 한 번에 꺼낼 수 있는 최대 개수
 const bool DEBUG_LOG = false;  // true = 1초마다 튜닝 로그
 
 // ── 룰렛 ────────────────────────────────────────
-const int LED_COUNT = 16;
+const int LED_COUNT = 16;  // 링 칸 수
 
 const int ASSIST[5] = {0, 3, 2, 1, 0};  // 난이도별 보정 칸 수 (1단계 ±3 ~ 4단계 0)
 // 보정 범위를 딱 한 칸 넘긴 판은 금색 칸 바로 옆에 세움 (아슬아슬한 꽝)
 int win_count = 1;  // 난이도 단계 1~4
 int target_pix = 0;  // 도착(금색) 칸 = 켜진 방향 LED 쪽
-bool is_win(int i) {
+bool is_win(int i) {  // i 칸이 금색(당첨) 칸인가
   return i == target_pix;
 }
 
@@ -156,8 +156,8 @@ const int ANG_DROP = 180;  // 원판 구멍이 배출구 위
 const unsigned int DROP_WAIT = 800;  // 배출구 위로 돌린 뒤 기다리는 시간 (동전 떨어질 시간)
 const unsigned int HOME_WAIT = 1000;  // 통 아래로 돌린 뒤 기다리는 시간 (다음 동전이 구멍에 들어갈 시간)
 const int SHAKE_ANG = 6;  // 동전 들어온 뒤 원판 흔들기 (선 동전 눕히기)
-const unsigned int SHAKE_WAIT = 700;
-const unsigned int SHAKE_STEP = 150;
+const unsigned int SHAKE_WAIT = 700;  // 동전 들어오고 흔들기 시작까지(ms)
+const unsigned int SHAKE_STEP = 150;  // 흔들기 한 번 이동 간격(ms)
 const float DAMP_ON = 80.0, DAMP_OFF = 75.0;  // 결로 경고 켜기/끄기 습도
 const unsigned long DHT_MS = 2500;  // DHT22 읽기 간격
 const int INTAKE_PWM = 150;  // 투입 바퀴 PWM
@@ -171,11 +171,11 @@ const int DIR_PIX[4] = {
 volatile unsigned int pulse_ticks = 1000;  // 펄스 폭 (0.5us 단위). ISR 과 같이 쓰므로 volatile
 bool servo_on = false;
 
-ISR(TIMER1_COMPA_vect) {
+ISR(TIMER1_COMPA_vect) {  // 20ms 마다 : 펄스 시작
   PORTC |= (1 << PORTC0);
   OCR1B = pulse_ticks;
 }
-ISR(TIMER1_COMPB_vect) {
+ISR(TIMER1_COMPB_vect) {  // 펄스 폭 끝 : 펄스 끝
   PORTC &= ~(1 << PORTC0);
 }
 
@@ -208,7 +208,7 @@ void servo_detach() {  // 펄스 끊기 (쉬는 동안 떨림 없음)
 
 // ── 2. NeoPixel 출력 : show() 는 인터럽트를 약 0.6ms 끈다 ──
 // 서보 펄스 끝(COMPB)이 밀리면 서보가 튀므로 펄스가 끝난 조용한 구간에서만 show()
-void ring_show() {
+void ring_show() {  // 서보 펄스와 안 겹치게 링 갱신
   if (servo_on) {
     while (true) {
       noInterrupts();
@@ -228,20 +228,20 @@ struct Note {
   unsigned int ms;
 };
 
-const Note MEL_HELLO[] PROGMEM = {{784, 90}, {988, 90}, {1175, 160}};
-const Note MEL_COIN[] PROGMEM = {{988, 70}, {1319, 260}};
-const Note MEL_START[] PROGMEM = {{659, 70}, {784, 70}, {1047, 140}};
-const Note MEL_WIN[] PROGMEM = {{523, 110}, {659, 110}, {784, 110}, {1047, 220},
+const Note MEL_HELLO[] PROGMEM = {{784, 90}, {988, 90}, {1175, 160}};  // 손님 인사
+const Note MEL_COIN[] PROGMEM = {{988, 70}, {1319, 260}};  // 동전 들어옴
+const Note MEL_START[] PROGMEM = {{659, 70}, {784, 70}, {1047, 140}};  // 출발
+const Note MEL_WIN[] PROGMEM = {{523, 110}, {659, 110}, {784, 110}, {1047, 220},  // 당첨
                         {0, 60},    {784, 110}, {1047, 450}};
-const Note MEL_ERR[] PROGMEM = {{220, 150}, {0, 60}, {220, 300}};
-const Note MEL_FILL[] PROGMEM = {{1047, 80}, {1319, 80}, {1568, 80}, {2093, 200}};
-const Note MEL_LOSE[] PROGMEM = {{392, 240}, {370, 240}, {349, 240}, {330, 600}};
-const Note MEL_DAMP[] PROGMEM = {{1760, 80}, {0, 80}, {1760, 80}, {0, 80}, {1760, 80}};
+const Note MEL_ERR[] PROGMEM = {{220, 150}, {0, 60}, {220, 300}};  // 오류 (지금은 안 씀)
+const Note MEL_FILL[] PROGMEM = {{1047, 80}, {1319, 80}, {1568, 80}, {2093, 200}};  // 리필·인출 끝
+const Note MEL_LOSE[] PROGMEM = {{392, 240}, {370, 240}, {349, 240}, {330, 600}};  // 꽝
+const Note MEL_DAMP[] PROGMEM = {{1760, 80}, {0, 80}, {1760, 80}, {0, 80}, {1760, 80}};  // 결로 경고
 
 const bool HAS_CAROL = true;  // 손님 있는 동안 캐롤 반복
 const int CAROL_SONG = 1;  // 0 = Jingle Bells, 1 = We Wish You a Merry Christmas
 #define Q 240
-const Note MEL_JINGLE[] PROGMEM = {
+const Note MEL_JINGLE[] PROGMEM = {  // 캐롤 0 : Jingle Bells
     {659, Q},     {659, Q},     {659, Q * 2}, {659, Q},     {659, Q},     {659, Q * 2},
     {659, Q},     {784, Q},     {523, Q * 3 / 2}, {587, Q / 2}, {659, Q * 4},
     {698, Q},     {698, Q},     {698, Q * 3 / 2}, {698, Q / 2}, {698, Q}, {659, Q}, {659, Q},
@@ -258,7 +258,7 @@ const Note MEL_JINGLE[] PROGMEM = {
 // 1절 "We wish you a merry Christmas ..." + 후렴 "Good tidings we bring ..." 을 이어서 반복
 #define Q 420
 #define E (Q / 2)
-const Note MEL_WISH[] PROGMEM = {
+const Note MEL_WISH[] PROGMEM = {  // 캐롤 1 : We Wish You a Merry Christmas (75% 울림)
     {294, Q},
     {392, Q}, {392, E}, {440, E}, {392, E}, {370, E},
     {330, Q}, {330, Q}, {330, Q},
@@ -328,7 +328,7 @@ void tick(unsigned int hz) {  // 룰렛 한 칸 틱 (멜로디 없을 때만)
 // ── 4. SW1 : PCINT20 핀 변화 인터럽트 (3차시) ──
 // ISR 은 "바뀜" 플래그만 세우고, 확인(디바운스)은 loop 의 sw1_pressed() 가 1ms 마다 읽어 카운터로 한다
 volatile bool sw1_irq = false;
-ISR(PCINT2_vect) {
+ISR(PCINT2_vect) {  // D4 핀 변화 -> 플래그만
   sw1_irq = true;
 }
 
@@ -430,7 +430,7 @@ float read_distance() {  // 초음파 cm (9차시), 실패 -1. 최대 12ms 막�
 // ── 6. 재고 · 방향 LED ──
 int stock = 0;
 
-void stock_set(int n) {
+void stock_set(int n) {  // 재고 개수 정하기 (0~250)
   stock = constrain(n, 0, 250);
 }
 
@@ -439,7 +439,7 @@ void draw_dirs(byte mask) {  // 비트 0~3 = 위 오른쪽 아래 왼쪽, LOW = 
     digitalWrite(DIR_LEDS[d], (mask >> d) & 1 ? LOW : HIGH);
 }
 
-int pix_dir(int p) {
+int pix_dir(int p) {  // 링 칸 -> 가까운 방향 0~3 (위 오른쪽 아래 왼쪽)
   return ((p + 2) % LED_COUNT) / 4;
 }
 
@@ -451,7 +451,7 @@ int pot_ref = -1;
 int pot_raw = -1;
 int level_fix = 0;  // PC LEVEL 명령으로 고정 (0 = 다이얼)
 
-void pot_update() {
+void pot_update() {  // 50ms 마다 다이얼 읽기 : 만지는 중 감지 + 단계 바꾸기
   if (millis() - pot_t < 50 || (long)(pot_quiet_until - millis()) > 0)
     return;
   pot_t = millis();
@@ -704,7 +704,7 @@ void draw_board(int pos, bool ball) {  // 판 + 흰 공
 enum Mood { COLD, MILD, HOT, HUMID };
 Mood mood = MILD;
 
-Mood pick_mood() {
+Mood pick_mood() {  // 지금 온습도 -> 손님 화면 분위기
   if (damp)
     return HUMID;
   if (isnan(temp_c))
@@ -716,7 +716,7 @@ Mood pick_mood() {
   return MILD;
 }
 
-const char* mood_name(Mood m) {
+const char* mood_name(Mood m) {  // 분위기 이름 (로그·EVT 용)
   switch (m) {
   case COLD: return "COLD";
   case HOT: return "HOT";
@@ -795,7 +795,7 @@ int init_phase = 0;  // 0 평소, 1 통 비우기, 2 리필 대기, 3 인출
 char rx_buf[64];
 byte rx_n = 0;
 bool rx_long = false;
-bool rx_line() {
+bool rx_line() {  // 받은 글자를 rx_buf 에 모으고 한 줄이 끝나면 true
   while (Serial.available()) {
     char ch = Serial.read();
     if (ch == '\r')
@@ -814,7 +814,7 @@ bool rx_line() {
   }
   return false;
 }
-bool is_cmd(const char* w) {
+bool is_cmd(const char* w) {  // 받은 줄의 명령어가 w 인가
   return strcmp(rx_buf, w) == 0;
 }
 
@@ -907,7 +907,7 @@ bool coin_ok() {  // 크레딧 0 이고 대기(IDLE) 중일 때만 동전 1개�
   return init_phase == 0 && st == IDLE && credits == 0 && coin_add == 0;
 }
 
-const char* state_name() {
+const char* state_name() {  // STA 에 보낼 상태 이름 (초기화·인출 포함)
   if (init_phase == 3)
     return "OUT";
   if (init_phase)
@@ -942,7 +942,7 @@ void send_sta() {  // $STA, 13필드
   pkt_end();
 }
 
-void nak(const char* cmd, const char* code) {
+void nak(const char* cmd, const char* code) {  // 거부 응답 $NAK,명령,이유
   pkt_begin("NAK");
   pkt_str(cmd);
   pkt_str(code);
@@ -954,7 +954,7 @@ void ack(const char* cmd) {  // 뒤에 pkt_int 등으로 값 붙이고 pkt_end
 }
 
 // '$' 줄 : 형식 -> 체크섬 -> 이름·인자 -> 상태 검사 -> 실행, 반드시 ACK 또는 NAK
-void run_cmd(unsigned long now) {
+void run_cmd(unsigned long now) {  // $ 패킷 명령 처리 (체크섬 확인 뒤)
   char* star = strchr(rx_buf, '*');
   if (!star || strlen(star) != 3 || !isxdigit(star[1]) || !isxdigit(star[2])) {
     nak("?", "FMT");
@@ -1102,7 +1102,7 @@ void ring_test() {  // 위·오른쪽·아래·왼쪽 차례로 금색 칸 + 그
   }
 }
 
-void text_cmd(unsigned long now) {
+void text_cmd(unsigned long now) {  // $ 없는 줄 = 시리얼 모니터용 글자 명령
   for (char* q = rx_buf; *q; q++)
     if (*q >= 'A' && *q <= 'Z')
       *q += 32;
@@ -1194,7 +1194,7 @@ void serial_poll(unsigned long now) {  // loop 맨 앞 : STA 주기 전송 + 한
 }
 
 // ── 15. setup / loop ───────────────────────────
-void setup() {
+void setup() {  // 핀·타이머·인터럽트 설정, 서보 원위치, 첫 온습도
   Serial.begin(9600);
   pinMode(SW1_PIN, INPUT_PULLUP);
   pinMode(TRIG_PIN, OUTPUT);
@@ -1266,7 +1266,7 @@ void setup() {
   dht_t = millis() - DHT_MS + 1000;  // 첫 측정은 1초 뒤
 }
 
-void loop() {
+void loop() {  // 매번 : 초기화 -> 수신 -> 센서 -> 모터·캐롤 -> 동전 -> 상태 기계
   unsigned long now = millis();
   // loop 한 바퀴가 60ms 넘게 걸리면 로그 (부저·링이 멈칫하는 원인 찾기용)
   static unsigned long loop_t = 0;
