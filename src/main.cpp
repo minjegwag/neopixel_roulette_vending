@@ -746,6 +746,7 @@ const unsigned long COIN_FX_MS = 1400;  // 동전 투입 이펙트 (이 동안 S
 unsigned long coin_fx_t = 0;
 bool coin_fx = false;
 int credits = 0, pos = 0, slow_left = 0;  // pos = 공 칸, slow_left = 감속 후 남은 칸
+bool res_dht = false;  // 이번 결과 화면에서 온습도 읽었나
 int spin_dir = 1;  // 공 도는 방향 : 1 = 시계, -1 = 반시계 (판마다 랜덤)
 unsigned int step_ms = START_MS;
 bool near = false, win = false;
@@ -1579,6 +1580,7 @@ void loop() {
           pkt_int(pos);
           pkt_int(win ? pay_n : 0);  // 배출 개수
           pkt_end();
+          res_dht = false;
           go(RESULT);
         }
       }
@@ -1599,6 +1601,12 @@ void loop() {
         ring.setPixelColor(pos, on ? ring.Color(255, 0, 0, 0) : 0);
       }
       ring_show();
+    }
+    // 결과 멜로디·배출이 끝난 조용한 틈에 온습도 한 번 (손님이 계속 있으면 여기서만 갱신됨)
+    if (!res_dht && !mel && ds == D_IDLE) {
+      res_dht = true;
+      dht_t = now - DHT_MS;
+      dht_update(now, true);
     }
     if (now - st_t > 3500 && !mel && ds == D_IDLE)
       go(credits > 0 ? READY : IDLE);
