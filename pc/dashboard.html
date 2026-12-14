@@ -266,7 +266,7 @@ async function connectSerial() {
 
 // ===== 6. 시뮬레이터 : 보드 없이 화면·오류 처리 시험 (펌웨어와 같은 응답) =====
 function simLink() {
-  const s = { st: 'IDLE', cr: 0, sk: 5, lv: 2, tg: 'U', t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
+  const s = { st: 'IDLE', cr: 0, sk: 5, lv: 2, tg: 'U', ts: 0, auto: 0, gid: 0, t0: Date.now(), stream: 1000, timer: null, shop: 1, out: 0 };
   const out = body => setTimeout(() => onLine('$' + body + '*' + cs(body)), 20);
   const sta = () => out(['STA', s.st, s.cr, s.sk, s.lv, s.tg, (40 + Math.random() * 30).toFixed(1), '23.4', '41.0',
     600 + (Math.random() * 20 | 0), 700, s.st === 'IDLE' || s.st === 'READY' ? (s.shop ? 150 : 0) : 0, s.shop, s.shop].join(','));
@@ -285,15 +285,17 @@ function simLink() {
     if (k === 'LEVEL') { if (n === null || n > 4) return out('NAK,LEVEL,ARG'); if (!idle) return out('NAK,LEVEL,BUSY'); if (n) { s.lv = n; out('EVT,LEVEL,' + n); } return out('ACK,LEVEL,' + n); }
     if (k === 'SHOP') { if (n !== 0 && n !== 1) return out('NAK,SHOP,ARG'); s.shop = n; out('ACK,SHOP,' + n); return out(n ? 'EVT,OPEN' : 'EVT,CLOSE'); }
     if (k === 'START') {
-      if (s.st === 'SPIN') { s.st = 'SLOW'; out('ACK,START'); return; }
+      if (s.st === 'SPIN') { if (Date.now() - s.ts >= 1500) s.st = 'SLOW'; out('ACK,START'); return; }
       if (s.st !== 'READY') return out('NAK,START,BUSY');
       const pay = s.lv >= 3 ? 2 : 1, rig = s.sk < pay;
-      s.cr--; s.st = 'SPIN'; s.auto = 0; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
+      s.cr--; s.st = 'SPIN'; s.auto = 0; s.ts = Date.now(); const g = ++s.gid; out('ACK,START'); if (rig) out('EVT,EMPTY,' + s.sk);
       out('EVT,GAME,' + s.lv + ',' + 'URDL'[('URDL'.indexOf(s.tg) + 1 + (Math.random() * 3 | 0)) % 4]);
-      setTimeout(() => { if (s.st === 'SPIN') { s.st = 'SLOW'; s.auto = 1; } }, 10000);
+      setTimeout(() => { if (s.gid === g && s.st === 'SPIN') { s.st = 'SLOW'; s.auto = 1; } }, 10000);
       const fin = setInterval(() => { if (s.st !== 'SLOW') return; clearInterval(fin);
-        setTimeout(() => { const w = !rig && !s.auto && Math.random() < 0.35; s.st = 'RESULT';
-          const tp = DIR_PIX[s.tg]; out('EVT,RESULT,' + (w ? 'WIN,' + tp + ',' + pay : 'LOSE,' + ((tp + 1 + Math.random() * 15 | 0) % 16) + ',0'));
+        setTimeout(() => { const fair = !rig && !s.auto, w = fair && Math.random() < [0, 0.5, 0.35, 0.2, 0.08][s.lv]; s.st = 'RESULT';
+          const tp = DIR_PIX[s.tg], close = fair && s.lv < 4 && Math.random() < 0.4;
+          const lp = close ? (tp + (Math.random() < 0.5 ? 1 : 15)) % 16 : (tp + 1 + Math.random() * 15 | 0) % 16;
+          out('EVT,RESULT,' + (w ? 'WIN,' + tp + ',' + pay : 'LOSE,' + lp + ',0'));
           if (w) { [1, 2].slice(0, pay).forEach(j => setTimeout(() => { s.sk--; out('EVT,PAY,' + s.sk); }, j * 1000)); }
           setTimeout(() => { s.st = s.cr ? 'READY' : 'IDLE'; }, 3500); }, 2500); }, 100);
       return;
@@ -303,7 +305,7 @@ function simLink() {
       const t = setInterval(() => { if (s.out > 0 && s.sk > 0) { s.out--; s.sk--; out('EVT,PAY,' + s.sk); }
         if (s.out <= 0 || s.sk <= 0) { clearInterval(t); s.st = s.cr ? 'READY' : 'IDLE'; out('EVT,OUTEND,' + s.sk); } }, 1000);
       return; }
-    if (k === 'STOP') { if (s.st === 'SPIN') { s.st = 'SLOW'; return out('ACK,STOP'); } if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
+    if (k === 'STOP') { if (s.st === 'SPIN' && Date.now() - s.ts >= 1500) { s.st = 'SLOW'; return out('ACK,STOP'); } if (s.st !== 'OUT') return out('NAK,STOP,BUSY'); s.out = Math.min(s.out, 1); return out('ACK,STOP'); }
     out('NAK,' + k + ',CMD');
   }, close: async () => clearInterval(s.timer) };
 }
